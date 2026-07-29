@@ -69,6 +69,8 @@ import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
 import com.oracle.truffle.js.nodes.promise.NewPromiseCapabilityNode;
 import com.oracle.truffle.js.nodes.promise.PerformPromiseThenNode;
 import com.oracle.truffle.js.nodes.wasm.ExportByteSourceNode;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode.WebAssemblyCompileOptions;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.GraalJSException;
 import com.oracle.truffle.js.runtime.JSArguments;
@@ -135,21 +137,31 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
     protected Object createNode(JSContext context, JSBuiltin builtin, boolean construct, boolean newTarget, WebAssembly builtinEnum) {
         switch (builtinEnum) {
             case compile:
-                return WebAssemblyCompileNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                return WebAssemblyCompileNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
             case instantiate:
-                return WebAssemblyInstantiateNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
+                return WebAssemblyInstantiateNodeGen.create(context, builtin, args().fixedArgs(3).createArgumentNodes(context));
             case validate:
-                return WebAssemblyValidateNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                return WebAssemblyValidateNodeGen.create(context, builtin, args().fixedArgs(2).createArgumentNodes(context));
             case JSTag:
                 return WebAssemblyJSTagNodeGen.create(context, builtin, args().createArgumentNodes(context));
         }
         return null;
     }
 
+    private static final String BUILTIN_SETS_OPTION = "wasm.BuiltinSets";
+    private static final String IMPORTED_STRING_CONSTANTS_OPTION = "wasm.ImportedStringConstants";
+
     @TruffleBoundary
-    public static Source buildSource(ByteSequence byteSource) {
+    public static Source buildSource(ByteSequence byteSource, WebAssemblyCompileOptions compileOptions) {
         String moduleName = "js:module-" + Integer.toHexString(byteSource.hashCode());
-        return Source.newBuilder(JavaScriptLanguage.WASM_LANGUAGE_ID, byteSource, moduleName).mimeType(JavaScriptLanguage.WASM_MIME_TYPE).build();
+        Source.LiteralBuilder builder = Source.newBuilder(JavaScriptLanguage.WASM_LANGUAGE_ID, byteSource, moduleName).mimeType(JavaScriptLanguage.WASM_MIME_TYPE);
+        if (!compileOptions.builtinSets().isEmpty()) {
+            builder.option(BUILTIN_SETS_OPTION, String.join(",", compileOptions.builtinSets()));
+        }
+        if (compileOptions.importedStringConstants() != null) {
+            builder.option(IMPORTED_STRING_CONSTANTS_OPTION, compileOptions.importedStringConstants());
+        }
+        return builder.build();
     }
 
     // Helper node for built-ins that produce promise whose resolution can be obtained
@@ -159,7 +171,7 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
         @Child NewPromiseCapabilityNode newPromiseCapability;
         @Child JSFunctionCallNode promiseResolutionCallNode;
         @Child TryCatchNode.GetErrorObjectNode getErrorObjectNode;
-        private final BranchProfile errorBranch = BranchProfile.create();
+        protected final BranchProfile errorBranch = BranchProfile.create();
 
         public PromisifiedBuiltinNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -167,12 +179,12 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
             this.promiseResolutionCallNode = JSFunctionCallNode.createCall();
         }
 
-        protected abstract Object process(Object argument);
+        protected abstract Object process(Object[] args);
 
-        protected JSPromiseObject promisify(Object argument) {
+        protected JSPromiseObject promisify(Object[] args) {
             PromiseCapabilityRecord promiseCapability = newPromiseCapability.executeDefault();
             try {
-                Object resolution = process(argument);
+                Object resolution = process(args);
                 promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), resolution));
             } catch (AbstractTruffleException ex) {
                 errorBranch.enter();
@@ -201,22 +213,27 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
     public abstract static class WebAssemblyCompileNode extends PromisifiedBuiltinNode {
 
         @Child ExportByteSourceNode exportByteSourceNode;
+        @Child WebAssemblyCompileOptionsNode compileOptionsNode;
 
         public WebAssemblyCompileNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
             this.exportByteSourceNode = ExportByteSourceNode.create(context, "WebAssembly.compile(): Argument 0 must be a buffer source", "WebAssembly.compile(): BufferSource argument is empty");
+            this.compileOptionsNode = WebAssemblyCompileOptionsNode.create(context);
         }
 
         @Specialization
-        protected Object compile(Object byteSource) {
-            return promisify(byteSource);
+        protected Object compile(Object byteSource, Object options) {
+            return promisify(new Object[]{byteSource, options});
         }
 
         @Override
-        protected Object process(Object argument) {
-            ByteSequence byteSource = exportByteSourceNode.execute(argument);
+        protected Object process(Object[] args) {
+            exportByteSourceNode.validate(args[0]);
+            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(args[1]);
+            ByteSequence byteSource = exportByteSourceNode.execute(args[0]);
+            compileOptions.checkForDuplicateBuiltins(this, errorBranch);
             JSRealm realm = getRealm();
-            Source wasmSource = buildSource(byteSource);
+            Source wasmSource = buildSource(byteSource, compileOptions);
             Object wasmModule = JSWebAssemblyModule.moduleDecode(realm, wasmSource);
             return JSWebAssemblyModule.create(getContext(), realm, wasmModule, wasmSource);
         }
@@ -228,8 +245,8 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
         @Child ExportByteSourceNode exportByteSourceNode;
         @Child IsObjectNode isObjectNode;
         @Child PerformPromiseThenNode performPromiseThenNode;
+        @Child WebAssemblyCompileOptionsNode compileOptionsNode;
         @Child InteropLibrary instantiateModuleLib;
-        private final BranchProfile errorBranch = BranchProfile.create();
 
         public WebAssemblyInstantiateNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
@@ -237,12 +254,13 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
                             "WebAssembly.instantiate(): BufferSource argument is empty");
             this.isObjectNode = IsObjectNode.create();
             this.performPromiseThenNode = PerformPromiseThenNode.create();
+            this.compileOptionsNode = WebAssemblyCompileOptionsNode.create(context);
             this.instantiateModuleLib = InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit);
         }
 
         @Specialization
-        protected Object instantiate(Object byteSourceOrModule, Object importObject) {
-            JSPromiseObject promise = promisify(new Object[]{byteSourceOrModule, importObject});
+        protected Object instantiate(Object byteSourceOrModule, Object importObject, Object options) {
+            JSPromiseObject promise = promisify(new Object[]{byteSourceOrModule, importObject, options});
 
             if (byteSourceOrModule instanceof JSWebAssemblyModuleObject) {
                 return promise;
@@ -262,25 +280,30 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
         }
 
         @Override
-        protected Object process(Object argument) {
-            Object[] args = (Object[]) argument;
+        protected Object process(Object[] args) {
             Object byteSourceOrModule = args[0];
             Object importObject = args[1];
-
-            if (importObject != Undefined.instance && !isObjectNode.executeBoolean(importObject)) {
-                throw Errors.createTypeError("WebAssembly.instantiate(): Argument 1 must be an object", this);
-            }
+            Object options = args[2];
 
             JSRealm realm = getRealm();
             if (byteSourceOrModule instanceof JSWebAssemblyModuleObject) {
+                if (importObject != Undefined.instance && !isObjectNode.executeBoolean(importObject)) {
+                    throw Errors.createTypeError("WebAssembly.instantiate(): Argument 1 must be an object", this);
+                }
                 Object wasmModule = ((JSWebAssemblyModuleObject) byteSourceOrModule).getWASMModule();
                 return instantiateModule(getContext(), realm, wasmModule, importObject, instantiateModuleLib);
             }
 
+            exportByteSourceNode.validate(byteSourceOrModule);
+            if (importObject != Undefined.instance && !isObjectNode.executeBoolean(importObject)) {
+                throw Errors.createTypeError("WebAssembly.instantiate(): Argument 1 must be an object", this);
+            }
+            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
             ByteSequence wasmByteSource = exportByteSourceNode.execute(byteSourceOrModule);
+            compileOptions.checkForDuplicateBuiltins(this, errorBranch);
             try {
                 try {
-                    Source wasmSource = buildSource(wasmByteSource);
+                    Source wasmSource = buildSource(wasmByteSource, compileOptions);
                     Object wasmModule = JSWebAssemblyModule.moduleDecode(realm, wasmSource);
                     return new InstantiatedSourceInfo(wasmModule, importObject, wasmSource);
                 } catch (AbstractTruffleException ex) {
@@ -340,16 +363,21 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
     public abstract static class WebAssemblyValidateNode extends JSBuiltinNode {
 
         @Child ExportByteSourceNode exportByteSourceNode;
+        @Child WebAssemblyCompileOptionsNode compileOptionsNode;
 
         public WebAssemblyValidateNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
             this.exportByteSourceNode = ExportByteSourceNode.create(context, "WebAssembly.validate(): Argument 0 must be a buffer source", null);
+            this.compileOptionsNode = WebAssemblyCompileOptionsNode.create(context);
         }
 
         @TruffleBoundary
-        private static boolean validateImpl(JSRealm realm, ByteSequence byteSource) {
+        private static boolean validateImpl(JSRealm realm, ByteSequence byteSource, WebAssemblyCompileOptions compileOptions) {
+            if (compileOptions.duplicateBuiltin() != null) {
+                return false;
+            }
             try {
-                realm.getEnv().parsePublic(buildSource(byteSource));
+                realm.getEnv().parsePublic(buildSource(byteSource, compileOptions));
                 return true;
             } catch (AbstractTruffleException ex) {
                 return false;
@@ -357,8 +385,11 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
         }
 
         @Specialization
-        protected Object validate(Object byteSource) {
-            return validateImpl(getRealm(), exportByteSourceNode.execute(byteSource));
+        protected Object validate(Object byteSource, Object options) {
+            exportByteSourceNode.validate(byteSource);
+            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
+            ByteSequence bytes = exportByteSourceNode.execute(byteSource);
+            return validateImpl(getRealm(), bytes, compileOptions);
         }
 
     }

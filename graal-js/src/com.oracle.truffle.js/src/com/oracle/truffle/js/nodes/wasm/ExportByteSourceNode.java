@@ -80,6 +80,12 @@ public abstract class ExportByteSourceNode extends JavaScriptBaseNode {
 
     public abstract ByteSequence execute(Object byteSource);
 
+    public final void validate(Object byteSource) {
+        if (!(byteSource instanceof JSArrayBufferObject || byteSource instanceof JSTypedArrayObject || byteSource instanceof JSDataViewObject)) {
+            throw Errors.createTypeError(nonByteSourceMessage, this);
+        }
+    }
+
     public static ExportByteSourceNode create(JSContext context, String nonByteSourceMessage, String emptyByteSourceMessage) {
         return ExportByteSourceNodeGen.create(context, nonByteSourceMessage, emptyByteSourceMessage);
     }
