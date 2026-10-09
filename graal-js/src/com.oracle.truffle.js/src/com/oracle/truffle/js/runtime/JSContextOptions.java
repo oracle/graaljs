@@ -66,6 +66,7 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.TruffleOptionDescriptors;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.js.builtins.CryptoBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.util.UTS35Validator;
@@ -791,6 +792,11 @@ public final class JSContextOptions {
     public static final OptionKey<Boolean> TEXT_ENCODING = new OptionKey<>(false);
     @CompilationFinal private boolean textEncoding;
 
+    public static final String USE_BCI_NAME = JS_OPTION_PREFIX + "bci";
+    @Option(name = USE_BCI_NAME, category = OptionCategory.EXPERT, help = "Use Bytecode Interpreter (false, true, default, with_source, complete)") //
+    public static final OptionKey<String> USE_BCI = new OptionKey<>("false");
+    @CompilationFinal private BytecodeConfig bytecodeConfig;
+
     private static OptionType<Integer> integerRange(int min, int max) {
         return new OptionType<>("Integer", sv -> {
             try {
@@ -924,6 +930,13 @@ public final class JSContextOptions {
         this.errorStackAccessor = readBooleanOption(ERROR_STACK_ACCESSOR);
         this.worker = WORKER.hasBeenSet(optionValues) ? readBooleanOption(WORKER) : testV8Mode;
         this.textEncoding = readBooleanOption(TEXT_ENCODING);
+        this.bytecodeConfig = (switch (USE_BCI.getValue(optionValues).toLowerCase(Locale.ROOT)) {
+            case "default" -> BytecodeConfig.DEFAULT;
+            case "with_source", "true" -> BytecodeConfig.WITH_SOURCE;
+            case "complete" -> BytecodeConfig.COMPLETE;
+            case "false", "" -> null;
+            default -> throw new IllegalArgumentException("Unexpected value: " + USE_BCI.getValue(optionValues));
+        });
     }
 
     private UnhandledRejectionsTrackingMode readUnhandledRejectionsMode() {
@@ -1442,6 +1455,10 @@ public final class JSContextOptions {
 
     public short getFrequencyBasedPropertyCacheLimit() {
         return frequencyBasedPropertyCacheLimit;
+    }
+
+    public BytecodeConfig getBytecodeConfig() {
+        return bytecodeConfig;
     }
 
     public boolean isTextEncoding() {

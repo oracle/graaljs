@@ -151,7 +151,7 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @Override
     public ScriptNode parseEval(JSContext context, Node lastNode, Source source, ScriptOrModule activeScriptOrModule) {
-        return parseEval(context, lastNode, source, false, null, activeScriptOrModule);
+        return parseEval(context, lastNode, null, source, false, null, activeScriptOrModule);
     }
 
     /**
@@ -190,7 +190,7 @@ public final class GraalJSEvaluator implements JSParser {
         code.append(wrappedBody);
         code.append("})");
         Source source = Source.newBuilder(JavaScriptLanguage.ID, code.toString(), sourceName).cached(false).build();
-        return parseEval(context, null, source, false, null, activeScriptOrModule);
+        return parseEval(context, null, null, source, false, null, activeScriptOrModule);
     }
 
     /**
@@ -198,23 +198,28 @@ public final class GraalJSEvaluator implements JSParser {
      */
     @TruffleBoundary(transferToInterpreterOnException = false)
     @Override
-    public ScriptNode parseDirectEval(JSContext context, Node lastNode, Source source, Object evalEnv) {
+    public ScriptNode parseDirectEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, Object evalEnv) {
         DirectEvalContext directEval = (DirectEvalContext) evalEnv;
-        return parseEval(context, lastNode, source, directEval.env.isStrictMode(), directEval, directEval.activeScriptOrModule);
+        return parseEval(context, lastNode, callerSourceSection, source, directEval.env.isStrictMode(), directEval, directEval.activeScriptOrModule);
     }
 
     @TruffleBoundary(transferToInterpreterOnException = false)
-    private static ScriptNode parseEval(JSContext context, Node lastNode, Source source, boolean isStrict, DirectEvalContext directEval, ScriptOrModule activeScriptOrModule) {
+    private static ScriptNode parseEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, boolean isStrict, DirectEvalContext directEval,
+                    ScriptOrModule activeScriptOrModule) {
         context.checkEvalAllowed();
         NodeFactory nodeFactory = NodeFactory.getInstance(context);
         try {
             return JavaScriptTranslator.translateEvalScript(nodeFactory, context, source, isStrict, directEval, activeScriptOrModule);
         } catch (com.oracle.js.parser.ParserException e) {
-            throw parserToJSError(lastNode, e, context);
+            throw parserToJSError(lastNode, callerSourceSection, e, context);
         }
     }
 
     private static JSException parserToJSError(Node lastNode, com.oracle.js.parser.ParserException e, JSContext context) {
+        return parserToJSError(lastNode, null, e, context);
+    }
+
+    private static JSException parserToJSError(Node lastNode, SourceSection callerSourceSection, com.oracle.js.parser.ParserException e, JSContext context) {
         CompilerAsserts.neverPartOfCompilation();
         String message;
         if (context.isOptionV8CompatibilityMode()) {
@@ -227,11 +232,10 @@ public final class GraalJSEvaluator implements JSParser {
             return Errors.createReferenceError(message, e, lastNode);
         }
         assert e.getErrorType() == com.oracle.js.parser.JSErrorType.SyntaxError;
-        if (context.isOptionNashornCompatibilityMode() && lastNode instanceof EvalNode) {
-            SourceSection sourceSection = lastNode.getSourceSection();
-            String name = sourceSection.getSource().getName();
-            int lineNumber = sourceSection.getStartLine();
-            int columnNumber = sourceSection.getStartColumn() - 1;
+        if (context.isOptionNashornCompatibilityMode() && callerSourceSection != null) {
+            String name = callerSourceSection.getSource().getName();
+            int lineNumber = callerSourceSection.getStartLine();
+            int columnNumber = callerSourceSection.getStartColumn() - 1;
             message = name + '#' + lineNumber + ':' + columnNumber + message;
         }
         return Errors.createSyntaxError(message, e, lastNode);

@@ -66,6 +66,7 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.ScriptNode;
 import com.oracle.truffle.js.nodes.access.JSTargetableNode;
 import com.oracle.truffle.js.nodes.access.WithVarWrapperNode;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.EvalCallTag;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Evaluator;
@@ -175,7 +176,12 @@ public abstract class EvalNode extends JavaScriptNode {
             return defaultName;
         }
         SourceSection sourceSection = callNode.getEncapsulatingSourceSection();
-        if (sourceSection == null) {
+        return formatEvalOrigin(callNode, sourceSection, context, defaultName);
+    }
+
+    @TruffleBoundary
+    public static String formatEvalOrigin(Node callNode, SourceSection sourceSection, JSContext context, String defaultName) {
+        if (callNode == null || !context.isOptionV8CompatibilityMode() || sourceSection == null) {
             return defaultName;
         }
         String sourceName = sourceSection.getSource().getName();
@@ -215,6 +221,8 @@ public abstract class EvalNode extends JavaScriptNode {
     public static ScriptOrModule findActiveScriptOrModule(Node callNode) {
         if (callNode != null && callNode.getRootNode() instanceof AbstractFunctionRootNode functionRoot) {
             return functionRoot.getActiveScriptOrModule();
+        } else if (callNode != null && callNode.getRootNode() instanceof JSBytecodeRootNode bytecodeRoot) {
+            return bytecodeRoot.getActiveScriptOrModule();
         } else {
             return null;
         }
@@ -297,7 +305,8 @@ public abstract class EvalNode extends JavaScriptNode {
             final Source source = sourceFromString(sourceCode);
             JSRealm realm = getRealm();
             Object evalThis = thisNode.execute(frame);
-            ScriptNode script = context.getEvaluator().parseDirectEval(context, getParent(), source, currEnv);
+            Node evalNode = getParent();
+            ScriptNode script = context.getEvaluator().parseDirectEval(context, evalNode, getSourceSection(evalNode), source, currEnv);
             MaterializedFrame blockScopeFrame;
             if (blockScopeSlot >= 0) {
                 Object maybeFrame = frame.getObject(blockScopeSlot);
@@ -306,6 +315,11 @@ public abstract class EvalNode extends JavaScriptNode {
                 blockScopeFrame = frame.materialize();
             }
             return script.runEval(callNode, realm, evalThis, blockScopeFrame);
+        }
+
+        @TruffleBoundary
+        private static SourceSection getSourceSection(Node evalNode) {
+            return evalNode.getSourceSection();
         }
 
         @InliningCutoff

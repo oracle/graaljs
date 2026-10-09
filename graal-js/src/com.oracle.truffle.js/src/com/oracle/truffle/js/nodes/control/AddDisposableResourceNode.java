@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.control;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -93,6 +94,7 @@ public abstract class AddDisposableResourceNode extends JavaScriptBaseNode {
         this.errorProfile = BranchProfile.create();
     }
 
+    @NeverDefault
     public static AddDisposableResourceNode create(JSContext context, boolean asyncDispose) {
         return AddDisposableResourceNodeGen.create(context, asyncDispose);
     }

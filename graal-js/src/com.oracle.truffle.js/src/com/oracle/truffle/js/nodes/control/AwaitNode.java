@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.control;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -62,8 +63,14 @@ public class AwaitNode extends AbstractAwaitNode implements ResumableNode.WithIn
         this.materializedInputNode = materializedInputNode;
     }
 
+    @NeverDefault
     public static JavaScriptNode create(JSContext context, int stateSlot, JavaScriptNode expression, JSReadFrameSlotNode readAsyncContextNode, JSReadFrameSlotNode readAsyncResultNode) {
         return new AwaitNode(context, stateSlot, expression, readAsyncContextNode, readAsyncResultNode, null);
+    }
+
+    @NeverDefault
+    public static AwaitNode create(JSContext context) {
+        return new AwaitNode(context, -1, null, null, null, null);
     }
 
     @Override
@@ -77,6 +84,11 @@ public class AwaitNode extends AbstractAwaitNode implements ResumableNode.WithIn
             setStateAsInt(frame, stateSlot, 0);
             return resumeAwait(frame);
         }
+    }
+
+    public final Object executePrepareAwait(Object[] initialState, Object value) {
+        assert materializedInputNode == null;
+        return prepareAwait(null, initialState, value);
     }
 
     @Override

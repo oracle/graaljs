@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -85,6 +85,25 @@ public class JSAdapterTest {
                         """;
 
         Assert.assertEquals("__get__foo__put__foo42__call__graal.js__new__Oracle LabsGraalVM__getValues____has__test__delete__prop", testIntl(sourceCode));
+    }
+
+    @Test
+    public void jsAdapterConstructAfterNonConstructor() {
+        String sourceCode = """
+                        var adapter = new JSAdapter() {
+                            __new__: function(value) { return value; },
+                        };
+                        function construct(target, value) {
+                            return new target(value);
+                        }
+                        try {
+                            construct({}, 'ignored');
+                        } catch (e) {
+                        }
+                        construct(adapter, 'expected');
+                        """;
+
+        Assert.assertEquals("expected", testIntl(sourceCode));
     }
 
 }

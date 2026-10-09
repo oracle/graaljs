@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.js.runtime.util.DisposeCapability;
 import com.oracle.truffle.js.runtime.util.DisposeCapability.DisposableResource;
 
@@ -48,6 +49,7 @@ public final class DisposeResourcesNode extends AbstractDisposeResourcesNode {
     private DisposeResourcesNode() {
     }
 
+    @NeverDefault
     public static DisposeResourcesNode create() {
         return new DisposeResourcesNode();
     }

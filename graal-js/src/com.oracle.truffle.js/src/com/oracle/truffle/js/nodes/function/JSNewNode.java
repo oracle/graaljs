@@ -77,7 +77,6 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
-import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.java.JavaPackageObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
@@ -159,25 +158,23 @@ public abstract class JSNewNode extends JavaScriptNode {
     }
 
     @Specialization(guards = "isJSAdapter(target)")
-    public Object doJSAdapter(VirtualFrame frame, JSDynamicObject target) {
-        Object[] args = getAbstractFunctionArguments(frame);
-        Object newFunction = JSObject.get(JSAdapter.getAdaptee(target), JSAdapter.NEW);
+    public Object doJSAdapter(VirtualFrame frame, JSDynamicObject target,
+                    @Cached("createCall()") JSFunctionCallNode callNode) {
+        return callJSAdapterNew(target, getAbstractFunctionArguments(frame), callNode);
+    }
+
+    public static Object callJSAdapterNew(JSDynamicObject adapter, Object[] args, JSFunctionCallNode callNode) {
+        Object newFunction = JSObject.get(JSAdapter.getAdaptee(adapter), JSAdapter.NEW);
         if (JSFunction.isJSFunction(newFunction)) {
-            return JSFunction.call((JSFunctionObject) newFunction, target, args);
-        } else {
-            return Undefined.instance;
+            return callNode.executeCall(JSArguments.create(adapter, newFunction, args));
         }
+        return Undefined.instance;
     }
 
     @Specialization
     public Object createClassNotFoundError(VirtualFrame frame, JavaPackageObject target) {
         getAbstractFunctionArguments(frame);
         throw Errors.createTypeErrorClassNotFound(target.getPackageName());
-    }
-
-    @TruffleBoundary
-    private static void throwCannotExtendError(Class<?> target) {
-        throw Errors.createTypeError("new cannot be used with non-public java type " + target.getTypeName() + ".");
     }
 
     @SuppressWarnings("truffle-static-method")
@@ -199,12 +196,12 @@ public abstract class JSNewNode extends JavaScriptNode {
         }
 
         if (!JSConfig.SubstrateVM && context.isOptionNashornCompatibilityMode()) {
-            if (count == 1 && interop.isHostObject(target)) {
+            if (count == 1 && interop.isHostObject(target) && interop.isMetaObject(target)) {
                 try {
                     if (interop.asHostObject(target) instanceof Class<?> javaType) {
                         hostClassBranch.enter(node);
                         if (isAbstractProf.profile(node, Modifier.isAbstract(javaType.getModifiers()) && !javaType.isArray())) {
-                            newTarget = extend(javaType, getRealm().getEnv());
+                            newTarget = createNashornHostAdapter(javaType, getRealm().getEnv(), node);
                         }
                     }
                 } catch (UnsupportedMessageException | HeapIsolationException e) {
@@ -221,16 +218,16 @@ public abstract class JSNewNode extends JavaScriptNode {
     }
 
     @TruffleBoundary
-    private Object extend(Class<?> type, TruffleLanguage.Env env) {
+    public static Object createNashornHostAdapter(Class<?> type, TruffleLanguage.Env env, Node node) {
         assert !JSConfig.SubstrateVM;
         if (!Modifier.isPublic(type.getModifiers())) {
-            throwCannotExtendError(type);
+            throw Errors.createTypeError("new cannot be used with non-public java type " + type.getTypeName() + ".");
         }
         // Equivalent to Java.extend(type)
         try {
             return env.createHostAdapter(new Object[]{env.asHostSymbol(type)});
         } catch (Exception ex) {
-            throw Errors.createTypeError(ex.getMessage(), ex, this);
+            throw Errors.createTypeError(ex.getMessage(), ex, node);
         }
     }
 

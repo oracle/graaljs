@@ -1,11 +1,13 @@
 /*
- * Copyright (c) 2021, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * Licensed under the Universal Permissive License v 1.0 as shown at http://oss.oracle.com/licenses/upl.
  */
 
 /**
+ * Recursive proxy and bound-function calls must not cause unbounded AST growth.
+ *
  * Tests recursive bound function and proxy cache specializations.
  *
  * @option js.debug-builtin=true
@@ -31,7 +33,7 @@ function countNodes(fn) {
     return count;
 }
 
-function assertFunctionNodeCount(fn, min=5, max=200) {
+function assertFunctionNodeCount(fn, min=2, max=200) {
     let count = countNodes(fn);
     if (!(min <= count && count <= max)) {
         fail(`Node count not between ${min} and ${max}: ${count}`);

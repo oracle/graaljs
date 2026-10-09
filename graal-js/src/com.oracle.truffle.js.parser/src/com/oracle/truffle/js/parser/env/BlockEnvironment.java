@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -88,7 +88,7 @@ public final class BlockEnvironment extends Environment {
     }
 
     public static boolean isScopeCaptured(Scope blockScope) {
-        return blockScope == null || blockScope.hasClosures() || blockScope.hasNestedEval() || blockScope.isClassHeadScope();
+        return blockScope == null || blockScope.hasClosures() || blockScope.hasNestedEval() || blockScope.isClassHeadScope() || blockScope.isModuleScope();
     }
 
     public BlockEnvironment(Environment parent, NodeFactory factory, JSContext context) {
@@ -162,7 +162,7 @@ public final class BlockEnvironment extends Environment {
     public void addFrameSlotFromSymbol(Symbol symbol) {
         Object id = slotId(symbol.getNameTS());
         assert (!hasScopeFrame() || !getBlockFrameDescriptor().contains(id)) && !getFunctionFrameDescriptor().contains(id) : symbol;
-        if (symbol.isClosedOver() || (scope != null && scope.hasNestedEval()) || !context.getLanguageOptions().scopeOptimization()) {
+        if (symbol.isClosedOver() || (scope != null && (scope.hasNestedEval() || scope.isModuleScope())) || !context.getLanguageOptions().scopeOptimization()) {
             getBlockFrameDescriptor().findOrAddFrameSlot(id, symbol.getFlags(), FrameSlotKind.Illegal);
         } else {
             JSFrameSlot slot = getFunctionFrameDescriptor().findOrAddFrameSlot(id, symbol.getFlags() | (!isFunctionBlock ? JSFrameUtil.IS_HOISTED_FROM_BLOCK : 0), FrameSlotKind.Illegal);

@@ -213,7 +213,8 @@ public abstract class AbstractModuleRecord extends ScriptOrModule {
     }
 
     public final FrameDescriptor getFrameDescriptor() {
-        return frameDescriptor;
+        MaterializedFrame moduleEnvironment = environment;
+        return moduleEnvironment != null ? moduleEnvironment.getFrameDescriptor() : frameDescriptor;
     }
 
     protected final void setFrameDescriptor(FrameDescriptor frameDescriptor) {

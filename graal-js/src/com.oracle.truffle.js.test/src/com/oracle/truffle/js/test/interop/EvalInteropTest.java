@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -61,6 +61,26 @@ public class EvalInteropTest {
             assertTrue(result.isNumber());
             assertTrue(result.fitsInInt());
             assertEquals(42, result.asInt());
+        }
+    }
+
+    @Test
+    public void testDirectEvalSourceTypeTransitions() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Value eval = context.eval(JavaScriptLanguage.ID, "(function(code) { return eval(code); })");
+            Object[] sources = {"6*7", ForeignBoxedObject.createNew("6*7"), 42, true, null,
+                            ForeignBoxedObject.createNew(42), ForeignBoxedObject.createNew(true), context.eval("js", "({code: '6*7'})")};
+            for (int i = 0; i < 3; i++) {
+                for (Object source : sources) {
+                    Value argument = context.asValue(source);
+                    Value result = eval.execute(argument);
+                    if (argument.isString()) {
+                        assertEquals(42, result.asInt());
+                    } else {
+                        assertEquals(argument, result);
+                    }
+                }
+            }
         }
     }
 

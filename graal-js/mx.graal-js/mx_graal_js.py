@@ -117,7 +117,7 @@ def _graal_js_gate_runner(args, tasks):
         'noic': ['-Dpolyglot.js.property-cache-limit=0', '-Dpolyglot.js.function-cache-limit=0', 'gate'],
         'directbytebuffer': ['-Dpolyglot.js.direct-byte-buffer=true', 'gate'],
         'cloneuninitialized': ['-Dpolyglot.js.test-clone-uninitialized=true', 'gate'],
-        'lazytranslation': ['-Dpolyglot.js.lazy-translation=true', 'gate'],
+        'lazytranslation': ['-Dpolyglot.js.lazy-translation=true', '-Dpolyglot.js.bci=false', 'gate'],
         'zonerulesbasedtimezones': ['-Dpolyglot.js.zone-rules-based-time-zones=true', 'gate'],
         'shareengine': ['gate', 'shareengine'],
         'latestversion': ['gate', 'minesversion=staging'],

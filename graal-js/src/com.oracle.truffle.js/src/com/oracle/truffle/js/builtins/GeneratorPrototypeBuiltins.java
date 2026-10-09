@@ -44,6 +44,7 @@ import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.builtins.GeneratorPrototypeBuiltinsFactory.GeneratorResumeNodeGen;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
@@ -53,6 +54,7 @@ import com.oracle.truffle.js.nodes.function.JSBuiltinNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.UserScriptException;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -145,7 +147,19 @@ public final class GeneratorPrototypeBuiltins extends JSBuiltinsContainer.Switch
             // GeneratorResume(Abrupt): resume the generator's execution context.
             CallTarget generatorTarget = generator.getGeneratorTarget();
             Object generatorContext = generator.getGeneratorContext();
-            Object result = callNode.execute(generatorTarget, JSArguments.createResumeArguments(generatorContext, generator, resumeType, value));
+            Object result;
+            if (getLanguageOptions().bytecodeInterpreter()) {
+                var agent = getRealm().getAgent();
+                var previousContextMapping = agent.asyncContextSwap(generator.getAsyncContextMapping());
+                try {
+                    MaterializedFrame continuationFrame = JSFrameUtil.castMaterializedFrame(generatorContext);
+                    result = resumeBytecode(generatorTarget, continuationFrame, Completion.create(resumeType, value));
+                } finally {
+                    agent.asyncContextSwap(previousContextMapping);
+                }
+            } else {
+                result = callNode.execute(generatorTarget, JSArguments.createResumeArguments(generatorContext, generator, resumeType, value));
+            }
             // GeneratorStart: create the final iterator result after removing the generator's
             // execution context. The completed body returns its value, which we wrap in this realm.
             if (generator.getGeneratorState() == JSFunction.GeneratorState.Completed) {
@@ -154,6 +168,11 @@ public final class GeneratorPrototypeBuiltins extends JSBuiltinsContainer.Switch
             // GeneratorYield: return the yielded iterator-result object without wrapping it.
             assert generator.getGeneratorState() == JSFunction.GeneratorState.SuspendedYield;
             return result;
+        }
+
+        private Object resumeBytecode(CallTarget generatorTarget, MaterializedFrame continuationFrame, Completion completion) {
+            Object[] arguments = new Object[]{continuationFrame, completion};
+            return callNode.execute(generatorTarget, arguments, continuationFrame.getArguments());
         }
 
         private Object completedResult(Object value) {

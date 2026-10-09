@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,10 +44,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import java.util.Collections;
+
 import org.junit.Test;
 
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 
 public class ForeignTestMapTest extends JSTest {
 
@@ -68,6 +72,43 @@ public class ForeignTestMapTest extends JSTest {
         assertFalse(JSRuntime.equal(a2, b));
         assertFalse(JSRuntime.equal(a, 0));
         assertFalse(JSRuntime.equal(a, true));
+    }
+
+    @Test
+    public void foreignMethodCall() {
+        ForeignTestMap map = new ForeignTestMap();
+        testHelper.getPolyglotContext().getBindings("js").putMember("foreign", map);
+        assertEquals("not callable", testHelper.run("function call(o) { try { return o.fn(42); } catch { return 'not callable'; } } call({});"));
+        assertEquals(84, testHelper.run("foreign.fn = (a) => a + a; call(foreign);"));
+        assertEquals(84, testHelper.run("foreign.fn(...[42]);"));
+    }
+
+    @Test
+    public void foreignOptionalMethodCallInBytecode() {
+        ForeignTestMap map = new ForeignTestMap();
+        try (TestHelper bytecodeTestHelper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true"))) {
+            bytecodeTestHelper.getPolyglotContext().getBindings("js").putMember("foreign", map);
+            bytecodeTestHelper.runVoid("function failArgs() { throw new Error('Arguments must not be evaluated'); } foreign.nil = null;");
+            for (String member : new String[]{"missing", "nil"}) {
+                for (String target : new String[]{"foreign." + member, "foreign?." + member, "foreign['" + member + "']", "foreign?.['" + member + "']"}) {
+                    assertEquals(true, bytecodeTestHelper.run(target + "?.(failArgs()) === undefined"));
+                    assertEquals(true, bytecodeTestHelper.run(target + "?.(...failArgs()) === undefined"));
+                }
+            }
+
+            bytecodeTestHelper.runVoid("foreign.value = 40; foreign.fn = function(...args) { return this.value + args.length; };");
+            for (String target : new String[]{"foreign.fn", "foreign?.fn", "foreign['fn']", "foreign?.['fn']"}) {
+                for (int arity = 0; arity <= 6; arity++) {
+                    String arguments = String.join(",", Collections.nCopies(arity, "1"));
+                    assertEquals(40 + arity, bytecodeTestHelper.run(target + "?.(" + arguments + ")"));
+                }
+                assertEquals(42, bytecodeTestHelper.run(target + "?.(...[1, 2])"));
+            }
+            // The callee is read before the argument changes the foreign member.
+            assertEquals(41, bytecodeTestHelper.run("foreign.fn?.(foreign.fn = () => -1)"));
+            assertEquals(-1, bytecodeTestHelper.run("foreign?.fn()"));
+            assertEquals(true, bytecodeTestHelper.run("foreign.fn = 42; try { foreign.fn?.(); false; } catch (e) { e instanceof TypeError; }"));
+        }
     }
 
     @Test

@@ -47,6 +47,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.Truffle;
+import com.oracle.truffle.api.bytecode.BytecodeRootNode;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.FrameInstance;
 import com.oracle.truffle.api.frame.FrameInstanceVisitor;
@@ -73,6 +74,7 @@ import com.oracle.truffle.js.builtins.FunctionPrototypeBuiltins;
 import com.oracle.truffle.js.builtins.GeneratorPrototypeBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.binary.InstanceofNode;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -918,6 +920,15 @@ public final class JSFunction extends JSNonProxy {
         return null;
     }
 
+    private static JSFunctionData getFrameFunctionData(RootNode rootNode) {
+        if (rootNode instanceof FunctionRootNode functionRootNode) {
+            return functionRootNode.getFunctionData();
+        } else if (rootNode instanceof JSBytecodeRootNode bytecodeRootNode) {
+            return bytecodeRootNode.getFunctionData();
+        }
+        return null;
+    }
+
     public static SourceSection createBuiltinSourceSection(String name) {
         return Source.newBuilder(JavaScriptLanguage.ID, "", name).internal(true).build().createUnavailableSection();
     }
@@ -954,15 +965,13 @@ public final class JSFunction extends JSNonProxy {
                 public Object visitFrame(FrameInstance frameInstance) {
                     CompilerAsserts.neverPartOfCompilation();
                     RootNode rootNode = getFrameRootNode(frameInstance);
-                    if (rootNode instanceof FunctionRootNode) {
-                        if (((FunctionRootNode) rootNode).getFunctionData() == thisFunctionData) {
-                            Frame frame = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
-                            Object function = JSArguments.getFunctionObject(frame.getArguments());
-                            if (function == thisFunction) {
-                                JSRealm realm = JSRealm.get(null);
-                                Object[] userArguments = JSArguments.extractUserArguments(frame.getArguments());
-                                return JSArgumentsArray.createNonStrictSlow(realm, userArguments, (JSFunctionObject) function);
-                            }
+                    if (getFrameFunctionData(rootNode) == thisFunctionData) {
+                        Frame frame = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
+                        Object function = JSArguments.getFunctionObject(frame.getArguments());
+                        if (function == thisFunction) {
+                            JSRealm realm = JSRealm.get(null);
+                            Object[] userArguments = JSArguments.extractUserArguments(frame.getArguments());
+                            return JSArgumentsArray.createNonStrictSlow(realm, userArguments, (JSFunctionObject) function);
                         }
                     }
                     return null;
@@ -997,7 +1006,8 @@ public final class JSFunction extends JSNonProxy {
                 public Object visitFrame(FrameInstance frameInstance) {
                     CompilerAsserts.neverPartOfCompilation();
                     RootNode rootNode = getFrameRootNode(frameInstance);
-                    if (rootNode instanceof FunctionRootNode) {
+                    JSFunctionData rootFunctionData = getFrameFunctionData(rootNode);
+                    if (rootFunctionData != null) {
                         if (seenThisFunction) {
                             Frame frame = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
                             Object function = JSArguments.getFunctionObject(frame.getArguments());
@@ -1033,13 +1043,11 @@ public final class JSFunction extends JSNonProxy {
                             if (!PROGRAM_FUNCTION_NAME.equals(rootNode.getName())) {
                                 return callerFunction;
                             }
-                        } else {
-                            if (((FunctionRootNode) rootNode).getFunctionData() == thisFunctionData) {
-                                Frame frame = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
-                                Object function = JSArguments.getFunctionObject(frame.getArguments());
-                                if (function == thisFunction) {
-                                    seenThisFunction = true;
-                                }
+                        } else if (rootFunctionData == thisFunctionData) {
+                            Frame frame = frameInstance.getFrame(FrameInstance.FrameAccess.READ_WRITE);
+                            Object function = JSArguments.getFunctionObject(frame.getArguments());
+                            if (function == thisFunction) {
+                                seenThisFunction = true;
                             }
                         }
                     }
@@ -1058,7 +1066,14 @@ public final class JSFunction extends JSNonProxy {
 
     public static Source getCallerSource() {
         RootNode callerRootNode = Truffle.getRuntime().iterateFrames(JSFunction::getFrameRootNode, 1);
-        if (callerRootNode != null) {
+        if (callerRootNode instanceof BytecodeRootNode bytecodeRoot) {
+            Source source = bytecodeRoot.getSource();
+            if (source != null) {
+                return source;
+            }
+            SourceSection callerSourceSection = bytecodeRoot.ensureSourceSection();
+            return callerSourceSection == null ? null : callerSourceSection.getSource();
+        } else if (callerRootNode != null) {
             SourceSection callerSourceSection = callerRootNode.getSourceSection();
             if (callerSourceSection != null && callerSourceSection.isAvailable()) {
                 return callerSourceSection.getSource();

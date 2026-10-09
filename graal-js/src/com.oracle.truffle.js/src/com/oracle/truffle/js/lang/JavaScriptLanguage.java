@@ -64,6 +64,7 @@ import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.TruffleStackTraceElement;
 import com.oracle.truffle.api.debug.DebuggerTags;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Idempotent;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.MaterializedFrame;
@@ -80,24 +81,7 @@ import com.oracle.truffle.js.nodes.ScriptNode;
 import com.oracle.truffle.js.nodes.access.InitErrorObjectNodeFactory;
 import com.oracle.truffle.js.nodes.control.TryCatchNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.BinaryOperationTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.BuiltinRootTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ControlFlowBlockTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ControlFlowBranchTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ControlFlowRootTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.DeclareTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.EvalCallTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.FunctionCallTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.InputNodeTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ObjectAllocationTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ReadElementTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ReadPropertyTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.ReadVariableTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.UnaryOperationTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.WriteElementTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.WritePropertyTag;
-import com.oracle.truffle.js.nodes.instrumentation.JSTags.WriteVariableTag;
+import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import com.oracle.truffle.js.nodes.interop.ExportValueNode;
 import com.oracle.truffle.js.nodes.interop.ImportValueNode;
 import com.oracle.truffle.js.runtime.Errors;
@@ -118,6 +102,7 @@ import com.oracle.truffle.js.runtime.interop.JavaScriptLanguageView;
 import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
+@Bind.DefaultExpression("get($node)")
 @ProvidedTags({
                 StandardTags.StatementTag.class,
                 StandardTags.RootTag.class,
@@ -129,28 +114,27 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
                 StandardTags.TryBlockTag.class,
                 DebuggerTags.AlwaysHalt.class,
                 // Expressions
-                ObjectAllocationTag.class,
-                BinaryOperationTag.class,
-                UnaryOperationTag.class,
-                WriteVariableTag.class,
-                ReadElementTag.class,
-                WriteElementTag.class,
-                ReadPropertyTag.class,
-                WritePropertyTag.class,
-                ReadVariableTag.class,
-                LiteralTag.class,
-                FunctionCallTag.class,
+                JSTags.ObjectAllocationTag.class,
+                JSTags.BinaryOperationTag.class,
+                JSTags.UnaryOperationTag.class,
+                JSTags.WriteVariableTag.class,
+                JSTags.ReadElementTag.class,
+                JSTags.WriteElementTag.class,
+                JSTags.ReadPropertyTag.class,
+                JSTags.WritePropertyTag.class,
+                JSTags.ReadVariableTag.class,
+                JSTags.LiteralTag.class,
+                JSTags.FunctionCallTag.class,
                 // Statements and builtins
-                BuiltinRootTag.class,
-                EvalCallTag.class,
-                ControlFlowRootTag.class,
-                ControlFlowBlockTag.class,
-                ControlFlowBranchTag.class,
-                DeclareTag.class,
+                JSTags.BuiltinRootTag.class,
+                JSTags.EvalCallTag.class,
+                JSTags.ControlFlowRootTag.class,
+                JSTags.ControlFlowBlockTag.class,
+                JSTags.ControlFlowBranchTag.class,
+                JSTags.DeclareTag.class,
                 // Other
-                InputNodeTag.class,
+                JSTags.InputNodeTag.class,
 })
-
 @TruffleLanguage.Registration(id = JavaScriptLanguage.ID, name = JavaScriptLanguage.NAME, implementationName = JavaScriptLanguage.IMPLEMENTATION_NAME, characterMimeTypes = {
                 JavaScriptLanguage.APPLICATION_MIME_TYPE,
                 JavaScriptLanguage.TEXT_MIME_TYPE,

@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 
 import com.oracle.js.parser.ir.Scope;
+import com.oracle.truffle.api.bytecode.BytecodeLabel;
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JSFrameDescriptor;
@@ -55,6 +56,7 @@ import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.nodes.access.ScopeFrameNode;
 import com.oracle.truffle.js.nodes.control.BreakTarget;
 import com.oracle.truffle.js.nodes.control.ContinueTarget;
+import com.oracle.truffle.js.parser.ParseResult;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.Strings;
@@ -233,19 +235,31 @@ public final class FunctionEnvironment extends Environment {
     }
 
     public BreakTarget findBreakTarget(Object label) {
+        return findBreakTargetCloseable(label).getTarget();
+    }
+
+    public JumpTargetCloseable<? extends BreakTarget> findBreakTargetCloseable(Object label) {
         JumpTargetCloseable<? extends BreakTarget> target = findJumpTarget(label, BreakTarget.class, true);
         target.hasBreak = true;
-        return target.getTarget();
+        return target;
     }
 
     public ContinueTarget findContinueTarget(Object label) {
+        JumpTargetCloseable<? extends ContinueTarget> target = findContinueTargetCloseable(label);
+        if (label == null || target == findJumpTarget(null, ContinueTarget.class, false)) {
+            return ContinueTarget.forUnlabeledLoop();
+        }
+        return target.getTarget();
+    }
+
+    public JumpTargetCloseable<? extends ContinueTarget> findContinueTargetCloseable(Object label) {
         JumpTargetCloseable<? extends ContinueTarget> target = findJumpTarget(label, ContinueTarget.class, false);
         if (label == null || target == findJumpTarget(null, ContinueTarget.class, false)) {
             target.hasDirectContinue = true;
-            return ContinueTarget.forUnlabeledLoop();
+        } else {
+            target.hasLabelContinue = true;
         }
-        target.hasLabelContinue = true;
-        return target.getTarget();
+        return target;
     }
 
     private <T extends BreakTarget> JumpTargetCloseable<? extends T> findJumpTarget(Object label, Class<T> targetClass, boolean direct) {
@@ -455,6 +469,8 @@ public final class FunctionEnvironment extends Environment {
         private boolean hasBreak;
         private boolean hasDirectContinue;
         private boolean hasLabelContinue;
+        private BytecodeLabel breakLabel;
+        private BytecodeLabel continueLabel;
 
         protected JumpTargetCloseable(T target) {
             this.target = target;
@@ -462,6 +478,26 @@ public final class FunctionEnvironment extends Environment {
 
         public T getTarget() {
             return target;
+        }
+
+        public BytecodeLabel getBreakLabel() {
+            assert breakLabel != null : target.getLabel();
+            return breakLabel;
+        }
+
+        public void setBreakLabel(BytecodeLabel breakLabel) {
+            assert this.breakLabel == null || breakLabel == null : target.getLabel();
+            this.breakLabel = breakLabel;
+        }
+
+        public BytecodeLabel getContinueLabel() {
+            assert continueLabel != null : target.getLabel();
+            return continueLabel;
+        }
+
+        public void setContinueLabel(BytecodeLabel continueLabel) {
+            assert this.continueLabel == null || continueLabel == null : target.getLabel();
+            this.continueLabel = continueLabel;
         }
 
         @Override
@@ -482,6 +518,26 @@ public final class FunctionEnvironment extends Environment {
         public JavaScriptNode wrapLabelBreakTargetNode(JavaScriptNode child) {
             assert target.getLabel() != null;
             return hasBreak ? factory.createLabel(child, target) : child;
+        }
+
+        public ParseResult.Expr wrapLabelBreakTargetNode(ParseResult.Expr child) {
+            assert target.getLabel() != null;
+            return hasBreak ? bytecodeFactory.createBreakTarget(child, this) : child;
+        }
+
+        public ParseResult.Void wrapContinueTargetNode(ParseResult.Void child) {
+            return hasDirectContinue || hasLabelContinue ? bytecodeFactory.createContinueTarget(child, this) : child;
+        }
+
+        public ParseResult.Void wrapBreakTargetNode(ParseResult.Void child) {
+            assert target.getLabel() == null;
+            return hasBreak ? bytecodeFactory.createBreakTarget(child, this) : child;
+        }
+
+        @SuppressWarnings("overloads")
+        public ParseResult.Void wrapLabelBreakTargetNode(ParseResult.Void child) {
+            assert target.getLabel() != null;
+            return hasBreak ? bytecodeFactory.createBreakTarget(child, this) : child;
         }
     }
 

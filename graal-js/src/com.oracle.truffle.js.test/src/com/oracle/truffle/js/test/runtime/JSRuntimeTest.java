@@ -71,6 +71,7 @@ import com.oracle.truffle.js.nodes.unary.TypeOfNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -104,6 +105,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
+import com.oracle.truffle.js.test.TestHelper;
 import com.oracle.truffle.js.test.polyglot.ForeignBoxedObject;
 import com.oracle.truffle.js.test.polyglot.ForeignDynamicObject;
 import com.oracle.truffle.js.test.polyglot.ForeignNull;
@@ -412,14 +414,16 @@ public class JSRuntimeTest extends JSTest {
 
     @Test
     public void testNodeToString() {
-        ScriptNode scriptNode = testHelper.parse("1+2");
-        Node node = scriptNode.getRootNode();
-        FunctionRootNode frn = (FunctionRootNode) node;
-        FunctionBodyNode fbn = (FunctionBodyNode) frn.getBody();
-        JavaScriptNode jsnode = fbn.getBody();
-        String str = jsnode.toString();
-        assertTrue(str.contains("DualNode"));
-        assertTrue(str.contains(":program"));
+        try (TestHelper astHelper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
+            ScriptNode scriptNode = astHelper.parse("1+2");
+            Node node = scriptNode.getRootNode();
+            FunctionRootNode frn = (FunctionRootNode) node;
+            FunctionBodyNode fbn = (FunctionBodyNode) frn.getBody();
+            JavaScriptNode jsnode = fbn.getBody();
+            String str = jsnode.toString();
+            assertTrue(str.contains("DualNode"));
+            assertTrue(str.contains(":program"));
+        }
     }
 
     @Test
