@@ -47,7 +47,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.function.UnaryOperator;
-import java.util.stream.StreamSupport;
 
 import com.oracle.js.parser.Lexer;
 import com.oracle.js.parser.Token;
@@ -691,10 +690,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return assignTag(resultNode, parseNode, TAG_EXPRESSION | TAG_CALL);
     }
 
-    private <T extends ParseResult> T tagHiddenExpression(T resultNode) {
-        return assignTag(resultNode, null, TAG_EXPRESSION);
-    }
-
     private <T extends ParseResult> T tagBody(T resultNode, com.oracle.js.parser.ir.Node parseNode) {
         return assignTag(resultNode, parseNode, TAG_ROOT_BODY);
     }
@@ -968,7 +963,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
      */
     private static void createFunctionFrameLocals(JSBytecodeRootNodeGen.Builder b, FunctionEnvironment currentFunction) {
         for (JSFrameSlot slot : currentFunction.getFunctionFrameDescriptor().getSlots()) {
-            slot.setBytecodeLocal(b.createLocal(slot.getIdentifier(), null));
+            boolean virtualBlockLocal = JSFrameUtil.isHoistedFromBlock(slot) && JSFrameUtil.hasTemporalDeadZone(slot);
+            if (!virtualBlockLocal) {
+                slot.setBytecodeLocal(b.createLocal(slot.getIdentifier(), slot.getInfo()));
+            }
         }
     }
 
@@ -1289,9 +1287,9 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         for (int argIndex = currentFunction.getLeadingArgumentCount(); i < parameterCount; i++, argIndex++) {
             final ParseResult.Expr valueNode;
             if (hasRestParameter && i == parameterCount - 1) {
-                valueNode = tagHiddenExpression(loadArgument(argIndex, true));
+                valueNode = loadArgument(argIndex, true);
             } else {
-                valueNode = tagHiddenExpression(loadArgument(argIndex, false));
+                valueNode = loadArgument(argIndex, false);
             }
             IdentNode param = function.getParameters().get(i);
             if (param.isIgnoredParameter()) {
@@ -1301,7 +1299,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             }
             TruffleString paramName = param.getNameTS();
             VarRef paramRef = environment.findLocalVar(paramName);
-            init.add(tagHiddenExpression(paramRef.emitWrite(valueNode)));
+            init.add(paramRef.emitWrite(valueNode));
             if (hasMappedArguments) {
                 currentFunction.addMappedParameter(paramRef.getFrameSlot(), i);
             }
@@ -1522,6 +1520,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         FunctionEnvironment currentFunction = currentFunction();
         ParseResult.Expr result;
         ModuleBodyParts moduleBodyParts = null;
+        boolean hasBytecodeBlockScope;
         try (EnvironmentCloseable blockEnv = enterBlockEnvironment(block)) {
             List<Statement> blockStatements = block.getStatements();
             List<ParseResult.Void> scopeInit = createBlockProlog(block);
@@ -1633,6 +1632,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             } else {
                 result = blockEnv.wrapBlockScope(blockNode);
             }
+            hasBytecodeBlockScope = blockEnv.hasBytecodeBlockScope();
         }
         // Parameter initialization must precede (i.e. wrap) the (async) generator function body
         if (block.isFunctionBody()) {
@@ -1640,7 +1640,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 result = finishGeneratorBody(result);
             }
         }
-        ensureHasSourceSection(result, block);
+        result = hasBytecodeBlockScope ? wrapSourceSection(result, block) : ensureHasSourceSection(result, block);
         if (moduleBodyParts != null) {
             return new TranslatedFunctionBody(result, moduleBodyParts);
         }
@@ -1975,7 +1975,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                     functionEnv = new BlockEnvironment(environment, nodeFactory, context, scope);
                 }
 
-                boolean onlyBlockScoped = currentFunction().isCallerContextEval();
+                // Debugger-evaluated var and function declarations must outlive the temporary
+                // inline-script frame, so resolve them through the global environment.
+                boolean debugEval = currentFunction().getParent() instanceof DebugEnvironment;
+                boolean onlyBlockScoped = currentFunction().isCallerContextEval() || debugEval;
 
                 addFunctionFrameSlots(functionEnv, function);
 
@@ -2439,15 +2442,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             ParseResult.Void repeatingNode = factory.createForRepeatingNode(test, wrappedBody, modify, iterationFrameDescriptor, firstTempVar.emitRead(),
                             firstTempVar.emitWrite(factory.createConstantBoolean(false)), environment.getCurrentBlockScopeSlot());
             ParseResult.Void newFor = factory.createFor(factory.createLoopNode(repeatingNode));
-            ensureHasSourceSection(newFor, forNode);
+            newFor = ensureHasSourceSection(newFor, forNode);
             return createVoidBlock(init, firstTempVar.emitWrite(factory.createConstantBoolean(true))).andThen(newFor);
         }
-        ParseResult.Void repeatingNode = factory.createWhileDoRepeatingNode(test, createVoidBlock(wrappedBody, modify));
+        ParseResult.Expr loopTest = forNode.getTest() == null ? tagStatement(test, forNode) : test;
+        ParseResult.Void repeatingNode = factory.createWhileDoRepeatingNode(loopTest, createVoidBlock(wrappedBody, modify));
         ParseResult.Void whileDo = factory.createDesugaredFor(factory.createLoopNode(repeatingNode));
-        if (forNode.getTest() == null) {
-            tagStatement(test, forNode);
-        } else {
-            ensureHasSourceSection(whileDo, forNode);
+        if (forNode.getTest() != null) {
+            whileDo = ensureHasSourceSection(whileDo, forNode);
         }
         return init.andThen(whileDo);
     }
@@ -4550,7 +4552,6 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         try (JumpTargetCloseable<BreakTarget> target = currentFunction().pushBreakTarget(null)) {
             ParseResult.Void switchBody = defaultSwitchNode(switchNode, switchVar, isSwitchTypeofString);
             switchExpr = wrapClearAndGetCompletionValue(target.wrapBreakTargetNode(switchBody));
-            switchExpr = tagStatement(switchExpr, switchNode);
         }
         return writeSwitchNode.andThen(switchExpr);
     }
@@ -4610,13 +4611,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr createSwitchCaseExpr(boolean isSwitchTypeofString, CaseNode switchCase, ParseResult.Expr readSwitchVarNode) {
-        tagHiddenExpression(readSwitchVarNode);
+        ParseResult.Expr comparison;
         if (isSwitchTypeofString) {
             TruffleString typeString = (TruffleString) ((LiteralNode<?>) switchCase.getTest()).getValue();
-            return tagExpression(factory.createTypeofEquals(readSwitchVarNode, typeString), switchCase);
+            comparison = factory.createTypeofEquals(readSwitchVarNode, typeString);
         } else {
-            return tagExpression(factory.createBinary(BinaryOperation.IDENTICAL, readSwitchVarNode, transform(switchCase.getTest())), switchCase);
+            comparison = factory.createBinary(BinaryOperation.IDENTICAL, readSwitchVarNode, transform(switchCase.getTest()));
         }
+        return assignTag(comparison, switchCase.getTest(), TAG_EXPRESSION | TAG_STATEMENT);
     }
 
     /**
@@ -4970,7 +4972,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         } else {
             valueNode = factory.createAccessArgument(argumentIndex);
         }
-        return tagHiddenExpression(valueNode);
+        return valueNode;
     }
 
     // ---
@@ -5057,6 +5059,10 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             environment = newEnv;
         }
 
+        boolean hasBytecodeBlockScope() {
+            return prevEnv != newEnv && newEnv instanceof BlockEnvironment blockEnv && !blockEnv.isFunctionBlock();
+        }
+
         public ParseResult.Expr wrapBlockScope(ParseResult.Expr block) {
             if (prevEnv != newEnv && newEnv instanceof BlockEnvironment) {
                 return wrapGetCompletionValue(wrapBlockScope((ParseResult.Void) block).asUndefinedExpr());
@@ -5069,14 +5075,13 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 wrappedInBlockScopeNode++;
                 assert wrappedInBlockScopeNode == 1;
                 if (newEnv instanceof BlockEnvironment blockEnv) {
+                    JSFrameSlot[] bytecodeSlots = blockEnv.getBytecodeSlots();
                     if (blockEnv.hasScopeFrame()) {
                         FrameDescriptor blockFrameDescriptor = finalizeBlockFrameDescriptor(blockEnv);
-                        return factory.createBlockScope(block, blockEnv.getCurrentBlockScopeSlot(), blockFrameDescriptor,
-                                        blockEnv.getParentSlot(), blockEnv.isFunctionBlock(), blockEnv.capturesFunctionFrame(), blockEnv.isGeneratorFunctionBlock(), blockEnv.getScopeLevel() > 1,
-                                        blockEnv.getStart(), blockEnv.getEnd());
-                    } else if (blockEnv.getStart() < blockEnv.getEnd() && !blockEnv.isFunctionBlock()) {
-                        JSFrameSlot[] slots = StreamSupport.stream(blockEnv.getBlockFrameDescriptor().getSlots().spliterator(), false).toArray(JSFrameSlot[]::new);
-                        return factory.createVirtualBlockScope(block, slots, blockEnv.getStart(), blockEnv.getEnd());
+                        return factory.createBlockScope(block, blockEnv.getCurrentBlockScopeSlot(), blockFrameDescriptor, blockEnv.getParentSlot(), blockEnv.isFunctionBlock(),
+                                        blockEnv.capturesFunctionFrame(), blockEnv.getScopeLevel() > 1, bytecodeSlots);
+                    } else if (bytecodeSlots.length != 0 && !blockEnv.isFunctionBlock()) {
+                        return factory.createVirtualBlockScope(block, bytecodeSlots);
                     }
                 }
             }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -63,6 +63,7 @@ import com.oracle.truffle.api.nodes.LanguageInfo;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
@@ -118,12 +119,14 @@ public class ParseInlineTest {
 
     @Test
     public void testThis() throws Exception {
-        String src = "function Filter(number) {\n" +
-                        "    this.number = number;\n" +
-                        "    this; // <--\n" +
-                        "}\n" +
-                        "\n" +
-                        "new Filter(123);\n";
+        String src = """
+                        function Filter(number) {
+                            this.number = number;
+                            this; // <--
+                        }
+
+                        new Filter(123);
+                        """;
 
         try (Context context = JSTest.newContextBuilder().build()) {
             Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
@@ -138,15 +141,16 @@ public class ParseInlineTest {
         }
     }
 
-    private static final String TEST_CLOSURE_SOURCE = "" +
-                    "function Filter(first, second) {\n" +
-                    "    this.first = (function closure() {\n" +
-                    "        return first; // <--\n" +
-                    "    })();\n" +
-                    "    this.second = second;\n" +
-                    "}\n" +
-                    "\n" +
-                    "new Filter(123, 456);\n";
+    private static final String TEST_CLOSURE_SOURCE = """
+                    function Filter(first, second) {
+                        this.first = (function closure() {
+                            return first; // <--
+                        })();
+                        this.second = second;
+                    }
+
+                    new Filter(123, 456);
+                    """;
 
     @Test
     public void testClosure() throws Exception {
@@ -177,6 +181,46 @@ public class ParseInlineTest {
             assertNotNull(tester.result);
             assertTrue(String.valueOf(tester.result), InteropLibrary.getUncached().isString(tester.result));
             assertEquals("number number 123", InteropLibrary.getUncached().asString(tester.result));
+        }
+    }
+
+    @Test
+    public void testNonStrictLocation() {
+        String src = """
+                        function test() {
+                            0;
+                            0; // <--
+                        }
+                        test();
+                        """;
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
+            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            tester.expectedContext = "0";
+            tester.evalInContext = "debugEvalGlobal = 42";
+
+            context.eval(JavaScriptLanguage.ID, src);
+
+            assertEquals(42, context.eval(JavaScriptLanguage.ID, "debugEvalGlobal").asInt());
+        }
+    }
+
+    @Test
+    public void testStrictLocation() {
+        String src = """
+                        function test() {
+                            'use strict';
+                            0; // <--
+                        }
+                        test();
+                        """;
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Instrument instrument = context.getEngine().getInstruments().get(PARSE_INLINE_INSTRUMENT_ID);
+            ParseInlineInstrument.Tester tester = instrument.lookup(ParseInlineInstrument.Tester.class);
+            tester.expectedContext = "0";
+            tester.evalInContext = "debugEvalGlobal = 42";
+
+            JSTest.assertThrows(() -> context.eval(JavaScriptLanguage.ID, src), JSErrorType.ReferenceError);
         }
     }
 }

@@ -44,6 +44,7 @@ package com.oracle.truffle.js.nodes.bytecode;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Set;
 
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.js.parser.ir.Module.ModuleRequest;
@@ -61,6 +62,8 @@ import com.oracle.truffle.api.bytecode.ConstantOperand;
 import com.oracle.truffle.api.bytecode.ContinuationRootNode;
 import com.oracle.truffle.api.bytecode.ForceQuickening;
 import com.oracle.truffle.api.bytecode.GenerateBytecode;
+import com.oracle.truffle.api.bytecode.Instruction;
+import com.oracle.truffle.api.bytecode.Instruction.Argument;
 import com.oracle.truffle.api.bytecode.LocalAccessor;
 import com.oracle.truffle.api.bytecode.LocalRangeAccessor;
 import com.oracle.truffle.api.bytecode.Operation;
@@ -250,6 +253,7 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSGenerator;
 import com.oracle.truffle.js.runtime.builtins.JSGeneratorObject;
 import com.oracle.truffle.js.runtime.builtins.JSOverloadedOperatorsObject;
+import com.oracle.truffle.js.runtime.interop.JSBytecodeScopeExports;
 import com.oracle.truffle.js.runtime.objects.Accessor;
 import com.oracle.truffle.js.runtime.objects.Completion;
 import com.oracle.truffle.js.runtime.objects.Dead;
@@ -270,6 +274,7 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 @ImportStatic(JSBytecodeRootNode.class)
 @GenerateBytecode(//
                 languageClass = JavaScriptLanguage.class, //
+                tagTreeNodeLibrary = JSBytecodeScopeExports.class, //
                 enableBlockScoping = true, //
                 enableYield = true, //
                 enableTagInstrumentation = true, //
@@ -356,6 +361,23 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         this.functionData = functionData;
         this.internalFunctionName = internalFunctionName;
         this.activeScriptOrModule = activeScriptOrModule;
+    }
+
+    @Override
+    protected void prepareForInstrumentation(Set<Class<?>> materializedTags) {
+        if (!materializedTags.isEmpty()) {
+            for (Instruction instruction : getBytecodeNode().getInstructions()) {
+                for (Argument argument : instruction.getArguments()) {
+                    if (argument.getKind() == Argument.Kind.CONSTANT) {
+                        Object constant = argument.asConstant();
+                        if (constant instanceof JSFunctionData nestedFunction && nestedFunction != functionData) {
+                            nestedFunction.materialize();
+                        }
+                    }
+                }
+            }
+        }
+        super.prepareForInstrumentation(materializedTags);
     }
 
     public ScriptOrModule getActiveScriptOrModule() {
@@ -3021,14 +3043,14 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     @ConstantOperand(type = LocalAccessor.class)
     @ConstantOperand(type = boolean.class, name = "captureFunctionFrame")
     @ConstantOperand(type = boolean.class, name = "hasParentBlock")
+    @ConstantOperand(type = boolean.class, name = "functionBlock")
     @ConstantOperand(type = FrameDescriptor.class)
     @ConstantOperand(type = int.class, name = "parentSlot")
     public static final class PushBlockScopeFrame {
         @Specialization
-        public static void perform(VirtualFrame frame, LocalAccessor blockScopeSlot, boolean captureFunctionFrame, boolean hasParentBlock,
+        public static void perform(VirtualFrame frame, LocalAccessor blockScopeSlot, boolean captureFunctionFrame, boolean hasParentBlock, boolean functionBlock,
                         FrameDescriptor frameDescriptor, int parentSlot,
-                        @Bind BytecodeNode bytecode,
-                        @Cached JSNotNode op) {
+                        @Bind BytecodeNode bytecode) {
             Object parentScopeFrame = blockScopeSlot.getObject(bytecode, frame);
             if (captureFunctionFrame) {
                 assert parentScopeFrame == Undefined.instance;

@@ -79,6 +79,7 @@ import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.ScriptNode;
 import com.oracle.truffle.js.nodes.access.InitErrorObjectNodeFactory;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.control.TryCatchNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
@@ -294,8 +295,10 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     private static boolean isStrictLocation(Node location) {
         if (location != null) {
             RootNode rootNode = location.getRootNode();
-            if (rootNode instanceof FunctionRootNode) {
-                return ((FunctionRootNode) rootNode).getFunctionData().isStrict();
+            if (rootNode instanceof FunctionRootNode functionRootNode) {
+                return functionRootNode.getFunctionData().isStrict();
+            } else if (rootNode instanceof JSBytecodeRootNode bytecodeRootNode) {
+                return bytecodeRootNode.getFunctionData().isStrict();
             }
         }
         return true;

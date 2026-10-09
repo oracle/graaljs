@@ -741,6 +741,7 @@ public final class ScopeVariables implements TruffleObject {
         return findSlot(member, receiver) != null;
     }
 
+    @TruffleBoundary
     static JavaScriptNode findReadNode(ResolvedSlot slot) {
         if (slot != null) {
             return slot.createReadNode();
@@ -749,6 +750,7 @@ public final class ScopeVariables implements TruffleObject {
         }
     }
 
+    @TruffleBoundary
     static WriteNode findWriteNode(ResolvedSlot slot) {
         if (slot != null && slot.isModifiable()) {
             return slot.createWriteNode();

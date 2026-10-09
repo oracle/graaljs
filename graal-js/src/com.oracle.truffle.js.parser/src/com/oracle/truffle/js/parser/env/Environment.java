@@ -74,6 +74,7 @@ import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.Pair;
@@ -1664,19 +1665,20 @@ public abstract class Environment {
         }
 
         @Override
-        public ParseResult.Expr emitDelete() {
-            return bytecodeFactory.createConstantBoolean(false);
-        }
-
-        @Override
         public ParseResult.Expr emitRead() {
-            throw Errors.notImplemented("emitRead:" + this.getClass().getName());
+            return emitDebugRead(getName(), frameLevel, bytecodeFactory.createConstantUndefined());
         }
 
         @Override
         public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
-            throw Errors.notImplemented("emitWrite:" + this.getClass().getName());
+            return bytecodeFactory.createWriteConstantVariable(rhs, isStrictMode(), getName());
         }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            return bytecodeFactory.createConstantBoolean(false);
+        }
+
     }
 
     class WrappedDebugVarRef extends WrappedVarRef {
@@ -1706,18 +1708,82 @@ public abstract class Environment {
 
         @Override
         public ParseResult.Expr emitRead() {
-            throw Errors.notImplemented("emitRead:" + this.getClass().getName());
+            return emitDebugRead(getName(), frameLevel, wrappee.emitRead());
+        }
+
+        @Override
+        public ParseResult.Expr emitReadForCall() {
+            return emitDebugRead(getName(), frameLevel, wrappee.emitReadForCall());
         }
 
         @Override
         public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
-            throw Errors.notImplemented("emitWrite:" + this.getClass().getName());
+            ParseResult.Expr debugScope = emitDebugScope(frameLevel);
+            ParseResult.Expr hasDebugBinding = emitDebugHasBinding(getName(), debugScope);
+            ParseResult.Expr debugWrite = bytecodeFactory.createWriteProperty(debugScope, getName(), rhs, isStrictMode());
+            ParseResult.Expr defaultWrite = emitWriteDelegate(rhs);
+            return new ParseResult.Expr() {
+                @Override
+                public void accept(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginConditional();
+                    hasDebugBinding.accept(b);
+                    debugWrite.accept(b);
+                    defaultWrite.accept(b);
+                    b.endConditional();
+                }
+
+                @Override
+                public void acceptVoid(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginIfThenElse();
+                    hasDebugBinding.accept(b);
+                    debugWrite.acceptVoid(b);
+                    defaultWrite.acceptVoid(b);
+                    b.endIfThenElse();
+                }
+            };
         }
 
         @Override
         public ParseResult.Expr emitDelete() {
-            throw Errors.notImplemented("emitDelete:" + this.getClass().getName());
+            ParseResult.Expr debugScope = emitDebugScope(frameLevel);
+            ParseResult.Expr hasDebugBinding = emitDebugHasBinding(getName(), debugScope);
+            ParseResult.Expr debugDelete = bytecodeFactory.createDeleteProperty(debugScope,
+                            bytecodeFactory.createConstantString(getName()), isStrictMode());
+            ParseResult.Expr defaultDelete = wrappee.emitDelete();
+            return b -> {
+                b.beginConditional();
+                hasDebugBinding.accept(b);
+                debugDelete.accept(b);
+                defaultDelete.accept(b);
+                b.endConditional();
+            };
         }
+    }
+
+    private ParseResult.Expr emitDebugRead(TruffleString name, int frameLevel, ParseResult.Expr defaultRead) {
+        ParseResult.Expr debugScope = emitDebugScope(frameLevel);
+        ParseResult.Expr hasDebugBinding = emitDebugHasBinding(name, debugScope);
+        ParseResult.Expr debugRead = bytecodeFactory.createReadProperty(context, debugScope, name);
+        return b -> {
+            b.beginConditional();
+            hasDebugBinding.accept(b);
+            debugRead.accept(b);
+            defaultRead.accept(b);
+            b.endConditional();
+        };
+    }
+
+    private ParseResult.Expr emitDebugScope(int frameLevel) {
+        assert frameLevel > 0;
+        return bytecodeFactory.createGetHiddenProperty(bytecodeFactory.createAccessCallee(frameLevel - 1), JSFunction.DEBUG_SCOPE_ID);
+    }
+
+    private static ParseResult.Expr emitDebugHasBinding(TruffleString name, ParseResult.Expr debugScope) {
+        return b -> {
+            b.beginHasProperty(name);
+            debugScope.accept(b);
+            b.endHasProperty();
+        };
     }
 
     final class ActiveModuleRef extends AbstractArgumentsVarRef {

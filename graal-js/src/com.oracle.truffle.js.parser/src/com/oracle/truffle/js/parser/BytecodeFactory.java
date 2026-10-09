@@ -1609,6 +1609,14 @@ public final class BytecodeFactory {
         };
     }
 
+    public ParseResult.Expr createGetHiddenProperty(ParseResult.Expr target, HiddenKey key) {
+        return b -> {
+            b.beginGetHiddenProperty(key);
+            target.accept(b);
+            b.endGetHiddenProperty();
+        };
+    }
+
     public ParseResult.Expr createSetHiddenProperty(ParseResult.Expr target, HiddenKey key, ParseResult.Expr rhs) {
         return (b) -> {
             b.beginSetHiddenProperty(key);
@@ -2656,38 +2664,32 @@ public final class BytecodeFactory {
     }
 
     public ParseResult.Void createBlockScope(ParseResult.Void block, JSFrameSlot blockScopeSlot, FrameDescriptor blockFrameDescriptor, JSFrameSlot parentSlot,
-                    boolean functionBlock, boolean captureFunctionFrame, boolean generatorFunctionBlock, boolean hasParentBlock, int frameStart, int frameEnd) {
+                    boolean functionBlock, boolean captureFunctionFrame, boolean hasParentBlock, JSFrameSlot[] bytecodeSlots) {
         return b -> {
             b.beginBlock();
+            createVirtualBlockLocals(b, bytecodeSlots);
             BytecodeLocal blockScopeLocal = blockScopeSlot.getBytecodeLocal();
-            b.emitPushBlockScopeFrame(blockScopeLocal, captureFunctionFrame, hasParentBlock, blockFrameDescriptor, parentSlot.getIndex());
-            b.beginTryFinally(() -> {
-                b.emitPopBlockScopeFrame(blockScopeLocal, captureFunctionFrame, blockFrameDescriptor, parentSlot.getIndex());
-                if (false) {
-                    // TODO clear virtual block scope locals
-                    createClearScopeFrameSlotRange(LoadScopeFrame.current(), frameStart, frameEnd).acceptVoid(b);
-                }
-            });
+            b.emitPushBlockScopeFrame(blockScopeLocal, captureFunctionFrame, hasParentBlock, functionBlock, blockFrameDescriptor, parentSlot.getIndex());
+            b.beginTryFinally(() -> b.emitPopBlockScopeFrame(blockScopeLocal, captureFunctionFrame, blockFrameDescriptor, parentSlot.getIndex()));
             block.acceptVoid(b);
             b.endTryFinally();
             b.endBlock();
         };
     }
 
-    public ParseResult.Void createVirtualBlockScope(ParseResult.Void block, int start, int end) {
+    public ParseResult.Void createVirtualBlockScope(ParseResult.Void block, JSFrameSlot[] slots) {
         return b -> {
-            b.beginTryFinally(() -> createClearScopeFrameSlotRange(LoadScopeFrame.current(), start, end).acceptVoid(b));
+            b.beginBlock();
+            createVirtualBlockLocals(b, slots);
             block.acceptVoid(b);
-            b.endTryFinally();
+            b.endBlock();
         };
     }
 
-    public ParseResult.Void createVirtualBlockScope(ParseResult.Void block, JSFrameSlot[] slots, int start, int end) {
-        return b -> {
-            b.beginTryFinally(() -> createClearFrameSlots(LoadScopeFrame.current(), slots, start, end));
-            block.acceptVoid(b);
-            b.endTryFinally();
-        };
+    private static void createVirtualBlockLocals(JSBytecodeRootNodeGen.Builder b, JSFrameSlot[] slots) {
+        for (JSFrameSlot slot : slots) {
+            slot.setBytecodeLocal(b.createLocal(slot.getIdentifier(), slot.getInfo()));
+        }
     }
 
     public ParseResult.Expr createTemplateObject(Object identity, Object[] rawStrings, Object[] cookedStrings) {
