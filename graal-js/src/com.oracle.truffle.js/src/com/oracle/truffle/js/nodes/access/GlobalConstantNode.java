@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -51,6 +51,7 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.ReadNode;
@@ -148,9 +149,8 @@ public class GlobalConstantNode extends JSTargetableNode implements ReadNode {
             return getLineNumber();
         }
 
-        @TruffleBoundary
         private int getLineNumber() {
-            return getEncapsulatingSourceSection().getStartLine();
+            return GlobalConstantNode.getLineNumber(getEncapsulatingSourceSection());
         }
 
         @Override
@@ -174,8 +174,7 @@ public class GlobalConstantNode extends JSTargetableNode implements ReadNode {
             if (filename == null) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
                 Source source = getEncapsulatingSourceSection().getSource();
-                String path = source.getPath();
-                filename = Strings.fromJavaString((path == null) ? source.getName() : path);
+                filename = GlobalConstantNode.getFileName(source);
             }
             return filename;
         }
@@ -196,35 +195,48 @@ public class GlobalConstantNode extends JSTargetableNode implements ReadNode {
             return getDirName();
         }
 
-        @TruffleBoundary
         private TruffleString getDirName() {
-            Source source = getEncapsulatingSourceSection().getSource();
-            if (source.isInternal() || source.isInteractive()) {
-                return Strings.EMPTY_STRING;
-            }
-            String path = source.getPath();
-            path = (path == null) ? source.getName() : path;
-            if (path.startsWith("file:")) {
-                path = path.substring("file:".length());
-            }
-            Env env = getRealm().getEnv();
-            String fileSeparator = env.getFileNameSeparator();
-            if ("\\".equals(fileSeparator) && path.startsWith("/")) {
-                // on Windows, remove first "/" from /c:/test/dir/ style paths
-                path = path.substring(1);
-            }
-            TruffleFile filePath = env.getPublicTruffleFile(path).getAbsoluteFile();
-            TruffleFile parentPath = filePath.getParent();
-            String dirPath = (parentPath == null) ? "" : parentPath.getPath();
-            if (!dirPath.isEmpty() && !(dirPath.charAt(dirPath.length() - 1) == '/' || fileSeparator.equals(String.valueOf(dirPath.charAt(dirPath.length() - 1))))) {
-                dirPath += fileSeparator;
-            }
-            return Strings.fromJavaString(dirPath);
+            return GlobalConstantNode.getDirName(getEncapsulatingSourceSection().getSource(), getRealm().getEnv());
         }
 
         @Override
         public Object getValue() {
             return getDirName();
         }
+    }
+
+    @TruffleBoundary
+    public static int getLineNumber(SourceSection sourceSection) {
+        return sourceSection.getStartLine();
+    }
+
+    @TruffleBoundary
+    public static TruffleString getFileName(Source source) {
+        String path = source.getPath();
+        return Strings.fromJavaString((path == null) ? source.getName() : path);
+    }
+
+    @TruffleBoundary
+    public static TruffleString getDirName(Source source, Env env) {
+        if (source.isInternal() || source.isInteractive()) {
+            return Strings.EMPTY_STRING;
+        }
+        String path = source.getPath();
+        path = (path == null) ? source.getName() : path;
+        if (path.startsWith("file:")) {
+            path = path.substring("file:".length());
+        }
+        String fileSeparator = env.getFileNameSeparator();
+        if ("\\".equals(fileSeparator) && path.startsWith("/")) {
+            // on Windows, remove first "/" from /c:/test/dir/ style paths
+            path = path.substring(1);
+        }
+        TruffleFile filePath = env.getPublicTruffleFile(path).getAbsoluteFile();
+        TruffleFile parentPath = filePath.getParent();
+        String dirPath = (parentPath == null) ? "" : parentPath.getPath();
+        if (!dirPath.isEmpty() && !(dirPath.charAt(dirPath.length() - 1) == '/' || fileSeparator.equals(String.valueOf(dirPath.charAt(dirPath.length() - 1))))) {
+            dirPath += fileSeparator;
+        }
+        return Strings.fromJavaString(dirPath);
     }
 }

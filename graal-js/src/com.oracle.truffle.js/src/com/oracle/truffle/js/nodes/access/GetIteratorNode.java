@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,6 +50,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.interop.ForeignObjectPrototypeNode;
+import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
@@ -81,8 +82,8 @@ public abstract class GetIteratorNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    protected static IteratorRecord doGetIterator(Node node, Object items,
-                    @Cached(value = "createIteratorMethodNode()", uncached = "uncachedIteratorMethodNode()", inline = false) GetMethodNode getIteratorMethodNode,
+    public static IteratorRecord doGetIterator(Node node, Object items,
+                    @Cached(value = "createIteratorMethodNode()", uncached = "uncachedIteratorMethodNode()") GetMethodNode getIteratorMethodNode,
                     @Cached GetIteratorFromMethodNode getIteratorFromMethodNode) {
         Object method;
         if (getIteratorMethodNode == null) {
@@ -107,11 +108,11 @@ public abstract class GetIteratorNode extends JavaScriptBaseNode {
     }
 
     @NeverDefault
-    GetMethodNode createIteratorMethodNode() {
-        return GetMethodNode.create(getJSContext(), Symbol.SYMBOL_ITERATOR);
+    public static GetMethodNode createIteratorMethodNode() {
+        return GetMethodNode.create(JSContext.get(null), Symbol.SYMBOL_ITERATOR);
     }
 
-    static GetMethodNode uncachedIteratorMethodNode() {
+    public static GetMethodNode uncachedIteratorMethodNode() {
         return null;
     }
 

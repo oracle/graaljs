@@ -46,6 +46,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -69,6 +70,7 @@ public abstract class JSExponentiateNode extends JSBinaryNode {
         return JSExponentiateNodeGen.create(left, right);
     }
 
+    @NeverDefault
     public static JSExponentiateNode create() {
         return (JSExponentiateNode) create(null, null);
     }
@@ -76,31 +78,31 @@ public abstract class JSExponentiateNode extends JSBinaryNode {
     public abstract Object execute(Object a, Object b);
 
     @Specialization
-    protected static double doDouble(double a, double b,
+    public static double doDouble(double a, double b,
                     @Bind Node node,
                     @Cached DoublePowNode powNode) {
         return powNode.execute(node, a, b);
     }
 
     @Specialization(guards = "isBigIntNegativeVal(b)")
-    protected Object doBigIntNegativeExponent(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
+    public static Object doBigIntNegativeExponent(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
         throw Errors.createRangeError("BigInt exponent must not be negative");
     }
 
     @Specialization(guards = {"isBigIntZero(a)", "!isBigIntZero(b)", "!isBigIntNegativeVal(b)"})
     @SuppressWarnings("unused")
-    protected BigInt doBigIntZero(BigInt a, BigInt b) {
+    public static BigInt doBigIntZero(BigInt a, BigInt b) {
         return BigInt.ZERO;
     }
 
     @Specialization(guards = {"isBigIntZero(b)"})
-    protected BigInt doBigIntZeroPowZero(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
+    public static BigInt doBigIntZeroPowZero(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
         return BigInt.ONE;
     }
 
     @Specialization(guards = {"!isBigIntZero(a)", "!isBigIntZero(b)", "!isBigIntNegativeVal(b)"})
     @TruffleBoundary
-    protected BigInt doBigInt(BigInt a, BigInt b) {
+    public static BigInt doBigInt(BigInt a, BigInt b) {
         if (b.compareTo(BigInt.MAX_INT) < 0) {
             try {
                 return a.pow(b.intValue());
@@ -119,17 +121,17 @@ public abstract class JSExponentiateNode extends JSBinaryNode {
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_STAR_STAR;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = "doDouble")
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSExponentiateNode nestedExponentiateNode,
                     @Cached JSToNumericNode toNumeric1Node,

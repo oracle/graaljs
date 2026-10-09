@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.List;
 import java.util.Set;
 
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
@@ -63,11 +64,12 @@ public class GlobalDeclarationInstantiationNode extends StatementNode {
         this.globalDeclarations = globalDeclarations;
     }
 
-    public static JavaScriptNode create(JSContext context, DeclareGlobalNode[] globalDeclarations) {
+    @NeverDefault
+    public static GlobalDeclarationInstantiationNode create(JSContext context, DeclareGlobalNode[] globalDeclarations) {
         return new GlobalDeclarationInstantiationNode(context, globalDeclarations);
     }
 
-    public static JavaScriptNode create(JSContext context, List<DeclareGlobalNode> globalDeclarations) {
+    public static GlobalDeclarationInstantiationNode create(JSContext context, List<DeclareGlobalNode> globalDeclarations) {
         return create(context, globalDeclarations.toArray(EMPTY_DECLARATION_ARRAY));
     }
 

@@ -77,6 +77,11 @@ public abstract class PrivateFieldSetNode extends JavaScriptNode {
     private final TruffleString keyName;
 
     @NeverDefault
+    public static PrivateFieldSetNode create(JSContext context, TruffleString keyName) {
+        return create(null, null, null, context, keyName);
+    }
+
+    @NeverDefault
     public static PrivateFieldSetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JSContext context, TruffleString keyName) {
         return PrivateFieldSetNodeGen.create(targetNode, keyNode, valueNode, context, keyName);
     }
@@ -88,6 +93,8 @@ public abstract class PrivateFieldSetNode extends JavaScriptNode {
         this.context = context;
         this.keyName = keyName;
     }
+
+    public abstract Object executeEvaluated(Object target, Object key, Object value);
 
     @SuppressWarnings("truffle-static-method")
     @Specialization

@@ -52,6 +52,7 @@ import com.oracle.js.parser.ir.UnaryNode;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
@@ -120,12 +121,19 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
         this.type = type;
     }
 
+    @NeverDefault
     public static JSTypeofIdenticalNode create(JavaScriptNode childNode, JSConstantStringNode constStringNode) {
         return create(childNode, (TruffleString) constStringNode.execute(null));
     }
 
+    @NeverDefault
     public static JSTypeofIdenticalNode create(JavaScriptNode childNode, TruffleString string) {
         return JSTypeofIdenticalNodeGen.create(childNode, typeStringToEnum(string));
+    }
+
+    @NeverDefault
+    public static JSTypeofIdenticalNode create(TruffleString string) {
+        return JSTypeofIdenticalNodeGen.create(null, typeStringToEnum(string));
     }
 
     private static Type typeStringToEnum(TruffleString string) {
@@ -252,6 +260,8 @@ public abstract class JSTypeofIdenticalNode extends JSUnaryNode {
 
     @Override
     public abstract boolean executeBoolean(VirtualFrame frame);
+
+    public abstract boolean executeBoolean(Object value);
 
     @Specialization
     protected final boolean doBoolean(@SuppressWarnings("unused") boolean value) {

@@ -406,7 +406,7 @@ public class NodeFactory {
             case INSTANCEOF:
                 return InstanceofNode.create(context, left, right);
             case IN:
-                return InNode.create(context, left, right);
+                return InNode.create(left, right);
             case DUAL:
                 return DualNode.create(left, right);
             case INCREMENT:

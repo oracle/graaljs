@@ -170,6 +170,7 @@ public class WriteElementNode extends JSTargetableNode {
     final JSContext context;
     final boolean isStrict;
     final boolean writeOwn;
+    final boolean superProperty;
     @CompilationFinal private byte indexState;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
@@ -179,23 +180,29 @@ public class WriteElementNode extends JSTargetableNode {
 
     @NeverDefault
     public static WriteElementNode create(JSContext context, boolean isStrict) {
-        return create(null, null, null, context, isStrict, false);
+        return create(null, null, null, context, isStrict, false, false);
     }
 
     @NeverDefault
     public static WriteElementNode create(JSContext context, boolean isStrict, boolean writeOwn) {
-        return create(null, null, null, context, isStrict, writeOwn);
+        return create(null, null, null, context, isStrict, writeOwn, false);
+    }
+
+    @NeverDefault
+    public static WriteElementNode create(JSContext context, boolean isStrict, boolean writeOwn, boolean superProperty) {
+        return create(null, null, null, context, isStrict, writeOwn, superProperty);
     }
 
     public static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict) {
-        return create(targetNode, indexNode, valueNode, context, isStrict, false);
+        return create(targetNode, indexNode, valueNode, context, isStrict, false, false);
     }
 
-    private static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn) {
-        return new WriteElementNode(targetNode, indexNode, valueNode, context, isStrict, writeOwn);
+    protected static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn,
+                    boolean superProperty) {
+        return new WriteElementNode(targetNode, indexNode, valueNode, context, isStrict, writeOwn, superProperty);
     }
 
-    protected WriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn) {
+    protected WriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn, boolean superProperty) {
         // ToPropertyKey conversion should not be performed by indexNode
         // (we need to RequireObjectCoercible(target) before this conversion)
         assert !(indexNode instanceof JSToPropertyKeyWrapperNode);
@@ -206,6 +213,7 @@ public class WriteElementNode extends JSTargetableNode {
         this.context = context;
         this.isStrict = isStrict;
         this.writeOwn = writeOwn;
+        this.superProperty = superProperty || targetNode instanceof SuperPropertyReferenceNode;
     }
 
     @Override
@@ -248,7 +256,7 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     protected WriteElementNode createMaterialized(JavaScriptNode newTarget, JavaScriptNode newIndex, JavaScriptNode newValue) {
-        return WriteElementNode.create(newTarget, newIndex, newValue, getContext(), isStrict(), writeOwn());
+        return WriteElementNode.create(newTarget, newIndex, newValue, getContext(), isStrict(), writeOwn(), superProperty);
     }
 
     @Override
@@ -1955,13 +1963,13 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     boolean isSuperProperty() {
-        return targetNode instanceof SuperPropertyReferenceNode;
+        return superProperty;
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(indexNode, materializedTags), cloneUninitialized(valueNode, materializedTags), getContext(), isStrict(),
-                        writeOwn());
+                        writeOwn(), superProperty);
     }
 
     @Override

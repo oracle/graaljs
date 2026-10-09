@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,7 @@ import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.NodeInfo;
@@ -81,7 +82,8 @@ public abstract class JSUnaryMinusNode extends JSUnaryNode {
         return JSUnaryMinusNodeGen.create(operand);
     }
 
-    protected static JSUnaryMinusNode create() {
+    @NeverDefault
+    public static JSUnaryMinusNode create() {
         return JSUnaryMinusNodeGen.create(null);
     }
 
@@ -102,37 +104,37 @@ public abstract class JSUnaryMinusNode extends JSUnaryNode {
     public abstract Object execute(Object value);
 
     @Specialization(guards = "isInt(a)")
-    protected static int doInt(int a) {
+    public static int doInt(int a) {
         return -a;
     }
 
-    protected static boolean isInt(int a) {
+    public static boolean isInt(int a) {
         return a > Integer.MIN_VALUE && a != 0;
     }
 
     @Specialization
-    protected static double doDouble(double a) {
+    public static double doDouble(double a) {
         return -a;
     }
 
     @Specialization
-    protected static BigInt doBigInt(BigInt a) {
+    public static BigInt doBigInt(BigInt a) {
         return a.negate();
     }
 
     @InliningCutoff
     @Specialization
-    protected Object doOverloaded(JSOverloadedOperatorsObject a,
+    public static Object doOverloaded(JSOverloadedOperatorsObject a,
                     @Cached("create(getOverloadedOperatorName())") JSOverloadedUnaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.NEG;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)"})
-    protected static Object doGeneric(Object a,
+    public static Object doGeneric(Object a,
                     @Cached JSToNumericNode toNumericNode,
                     @Cached JSUnaryMinusNode recursiveUnaryMinus) {
         Object value = toNumericNode.execute(a);

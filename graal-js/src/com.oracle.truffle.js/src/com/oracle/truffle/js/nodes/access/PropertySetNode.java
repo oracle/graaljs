@@ -82,6 +82,7 @@ import com.oracle.truffle.js.runtime.builtins.JSGlobal;
 import com.oracle.truffle.js.runtime.builtins.JSModuleNamespaceObject;
 import com.oracle.truffle.js.runtime.builtins.JSProxy;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExportedGC;
+import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExportedGCObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.Accessor;
 import com.oracle.truffle.js.runtime.objects.Dead;
@@ -91,7 +92,6 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.JSProperty;
 import com.oracle.truffle.js.runtime.objects.JSShape;
-import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExportedGCObject;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.PropertyProxy;
@@ -160,12 +160,16 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         setValueInt(obj, value, obj);
     }
 
+    public final void setValueDouble(Object obj, double value) {
+        setValueDouble(obj, value, obj);
+    }
+
     public final void setValueBoolean(Object obj, boolean value) {
         setValueBoolean(obj, value, obj);
     }
 
     @ExplodeLoop
-    protected void setValue(Object thisObj, Object value, Object receiver) {
+    public void setValue(Object thisObj, Object value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValue(thisObj, value, receiver, this, false);
@@ -211,7 +215,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @ExplodeLoop
-    protected void setValueInt(Object thisObj, int value, Object receiver) {
+    public void setValueInt(Object thisObj, int value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValueInt(thisObj, value, receiver, this, false);
@@ -257,7 +261,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @ExplodeLoop
-    protected void setValueDouble(Object thisObj, double value, Object receiver) {
+    public void setValueDouble(Object thisObj, double value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValueDouble(thisObj, value, receiver, this, false);
@@ -303,7 +307,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @ExplodeLoop
-    protected void setValueBoolean(Object thisObj, boolean value, Object receiver) {
+    public void setValueBoolean(Object thisObj, boolean value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValueBoolean(thisObj, value, receiver, this, false);

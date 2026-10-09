@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,7 @@ import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.NodeInfo;
@@ -66,20 +67,27 @@ public abstract class JSUnaryPlusNode extends JSUnaryNode {
         return JSUnaryPlusNodeGen.create(operand);
     }
 
+    @NeverDefault
+    public static JSUnaryPlusNode create() {
+        return JSUnaryPlusNodeGen.create(null);
+    }
+
+    public abstract Object execute(Object value);
+
     @Specialization(guards = {"!hasOverloadedOperators(value)"})
-    protected Object doDefault(Object value,
+    public static Object doDefault(Object value,
                     @Cached JSToNumberNode toNumberNode) {
         return toNumberNode.executeNumber(value);
     }
 
     @InliningCutoff
     @Specialization
-    protected Object doOverloaded(JSOverloadedOperatorsObject value,
+    public static Object doOverloaded(JSOverloadedOperatorsObject value,
                     @Cached("create(getOverloadedOperatorName())") JSOverloadedUnaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(value);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.POS;
     }
 

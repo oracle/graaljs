@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -58,6 +59,7 @@ import com.oracle.truffle.js.nodes.binary.JSTypeofIdenticalNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.UnaryOperationTag;
 import com.oracle.truffle.js.runtime.BigInt;
+import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Symbol;
@@ -113,70 +115,71 @@ public abstract class TypeOfNode extends JSUnaryNode {
     }
 
     @Specialization
-    protected TruffleString doString(TruffleString operand) {
+    public static TruffleString doString(TruffleString operand) {
         return JSString.TYPE_NAME;
     }
 
     @Specialization
-    protected TruffleString doInt(int operand) {
+    public static TruffleString doInt(int operand) {
         return JSNumber.TYPE_NAME;
     }
 
     @Specialization
-    protected TruffleString doDouble(double operand) {
+    public static TruffleString doDouble(double operand) {
         return JSNumber.TYPE_NAME;
     }
 
     @Specialization
-    protected TruffleString doBoolean(boolean operand) {
+    public static TruffleString doBoolean(boolean operand) {
         return JSBoolean.TYPE_NAME;
     }
 
     @Specialization
-    protected TruffleString doBigInt(BigInt operand) {
+    public static TruffleString doBigInt(BigInt operand) {
         return JSBigInt.TYPE_NAME;
     }
 
     @Specialization(guards = "isJSNull(operand)")
-    protected TruffleString doNull(Object operand) {
+    public static TruffleString doNull(Object operand) {
         return Null.TYPE_NAME;
     }
 
     @Specialization(guards = "isUndefined(operand)")
-    protected TruffleString doUndefined(Object operand) {
+    public static TruffleString doUndefined(Object operand) {
         return Undefined.TYPE_NAME;
     }
 
     @Specialization(guards = "isJSFunction(operand)")
-    protected TruffleString doJSFunction(Object operand) {
+    public static TruffleString doJSFunction(Object operand) {
         return JSFunction.TYPE_NAME;
     }
 
     @Specialization(guards = {"isJSDynamicObject(operand)", "!isJSFunction(operand)", "!isUndefined(operand)", "!isJSProxy(operand)"})
-    protected TruffleString doJSObjectOnly(Object operand) {
+    public static TruffleString doJSObjectOnly(Object operand) {
         return JSOrdinary.TYPE_NAME;
     }
 
     @Specialization
-    protected TruffleString doJSProxy(JSProxyObject operand,
+    public static TruffleString doJSProxy(JSProxyObject operand,
                     @Cached TypeOfNode typeofNode) {
         Object target = JSProxy.getTargetNonProxy(operand);
         return typeofNode.executeString(target);
     }
 
     @Specialization
-    protected TruffleString doSymbol(Symbol operand) {
+    public static TruffleString doSymbol(Symbol operand) {
         return JSSymbol.TYPE_NAME;
     }
 
     @Specialization
-    protected static TruffleString doLong(long operand) {
+    public static TruffleString doLong(long operand) {
         return JSNumber.TYPE_NAME;
     }
 
     @InliningCutoff
     @Specialization(guards = "isForeignObject(operand)", limit = "InteropLibraryLimit")
-    protected TruffleString doTruffleObject(Object operand,
+    public static TruffleString doTruffleObject(Object operand,
+                    @Bind JSContext context,
                     @CachedLibrary("operand") InteropLibrary interop) {
         if (interop.isBoolean(operand)) {
             return JSBoolean.TYPE_NAME;
@@ -185,22 +188,22 @@ public abstract class TypeOfNode extends JSUnaryNode {
         } else if (interop.isNumber(operand)) {
             return JSNumber.TYPE_NAME;
         }
-        if (interop.isExecutable(operand) || interop.isInstantiable(operand) || isHostSymbolInNashornCompatMode(operand, interop)) {
+        if (interop.isExecutable(operand) || interop.isInstantiable(operand) || isHostSymbolInNashornCompatMode(operand, interop, context)) {
             return JSFunction.TYPE_NAME;
         } else {
             return JSOrdinary.TYPE_NAME;
         }
     }
 
-    private boolean isHostSymbolInNashornCompatMode(Object value, InteropLibrary interop) {
-        if (getLanguage().getJSContext().isOptionNashornCompatibilityMode()) {
+    private static boolean isHostSymbolInNashornCompatMode(Object value, InteropLibrary interop, JSContext context) {
+        if (context.isOptionNashornCompatibilityMode()) {
             return interop.isHostObject(value) && interop.isScope(value);
         }
         return false;
     }
 
     @Fallback
-    protected TruffleString doJavaObject(Object operand) {
+    public static TruffleString doJavaObject(Object operand) {
         return JSOrdinary.TYPE_NAME;
     }
 

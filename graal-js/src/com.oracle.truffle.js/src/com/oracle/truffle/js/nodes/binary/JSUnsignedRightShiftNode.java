@@ -46,6 +46,7 @@ import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -83,7 +84,8 @@ public abstract class JSUnsignedRightShiftNode extends JSBinaryNode {
         return JSUnsignedRightShiftNodeGen.create(lhs, rhs);
     }
 
-    static JSUnsignedRightShiftNode create() {
+    @NeverDefault
+    public static JSUnsignedRightShiftNode create() {
         return JSUnsignedRightShiftNodeGen.create(null, null);
     }
 
@@ -93,83 +95,85 @@ public abstract class JSUnsignedRightShiftNode extends JSBinaryNode {
 
     public abstract Object execute(Object a, Object b);
 
-    protected static boolean rvalZero(int b) {
+    public static boolean rvalZero(int b) {
         return (b & 0x1f) == 0;
     }
 
     @Specialization(guards = {"rvalZero(b)", "a >= 0"})
-    protected int doIntegerFast(int a, @SuppressWarnings("unused") int b) {
+    public static int doIntegerFast(int a, @SuppressWarnings("unused") int b) {
         return a;
     }
 
     @Specialization(guards = "a >= 0")
-    protected int doInteger(int a, int b) {
+    public static int doInteger(int a, int b) {
         return a >>> b;
     }
 
     @Specialization(guards = "!rvalZero(b)")
-    protected int doIntegerNegative(int a, int b) {
+    public static int doIntegerNegative(int a, int b) {
         return a >>> b;
     }
 
     @Specialization(guards = "rvalZero(b)")
-    protected double doDoubleZero(double a, @SuppressWarnings("unused") int b,
+    public static double doDoubleZero(double a, @SuppressWarnings("unused") int b,
                     @Cached @Shared JSToUInt32Node lvalToUint32Node) {
         return lvalToUint32Node.executeLong(a);
     }
 
     @Specialization(guards = "!rvalZero(b)")
-    protected Number doDouble(double a, int b,
+    public static Number doDouble(double a, int b,
+                    @Bind Node node,
                     @Cached @Shared JSToUInt32Node lvalToUint32Node,
                     @Cached @Shared InlinedConditionProfile returnType) {
 
         long lnum = lvalToUint32Node.executeLong(a);
         int shiftCount = b & 0x1F;
-        if (returnType.profile(this, lnum >= Integer.MAX_VALUE || lnum <= Integer.MIN_VALUE)) {
+        if (returnType.profile(node, lnum >= Integer.MAX_VALUE || lnum <= Integer.MIN_VALUE)) {
             return (double) (lnum >>> shiftCount);
         }
         return (int) (lnum >>> shiftCount);
     }
 
     @Specialization
-    protected Number doIntDouble(int a, double b,
+    public static Number doIntDouble(int a, double b,
+                    @Bind Node node,
                     @Cached @Shared JSToUInt32Node lvalToUint32Node,
                     @Cached @Shared JSToUInt32Node rvalToUint32Node,
                     @Cached @Shared InlinedConditionProfile returnType) {
 
         long lnum = lvalToUint32Node.executeLong(a);
         int shiftCount = (int) rvalToUint32Node.executeLong(b) & 0x1F;
-        if (returnType.profile(this, lnum >= Integer.MAX_VALUE || lnum <= Integer.MIN_VALUE)) {
+        if (returnType.profile(node, lnum >= Integer.MAX_VALUE || lnum <= Integer.MIN_VALUE)) {
             return (double) (lnum >>> shiftCount);
         }
         return (int) (lnum >>> shiftCount);
     }
 
     @Specialization
-    protected double doDoubleDouble(double a, double b,
+    public static double doDoubleDouble(double a, double b,
                     @Cached @Shared JSToUInt32Node lvalToUint32Node,
                     @Cached @Shared JSToUInt32Node rvalToUint32Node) {
         return (lvalToUint32Node.executeLong(a) >>> ((int) rvalToUint32Node.executeLong(b) & 0x1F));
     }
 
     @Specialization
-    protected Number doBigInt(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
+    public static Number doBigInt(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
         throw Errors.createTypeError("BigInts have no unsigned right shift, use >> instead");
     }
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.ANGLE_BRACKET_CLOSE_3;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(lval)", "!hasOverloadedOperators(rval)", "!isHandled(lval, rval)"})
-    protected static Number doGeneric(Object lval, Object rval,
+    public static Number doGeneric(Object lval, Object rval,
                     @Bind Node node,
                     @Cached JSToNumericNode lvalToNumericNode,
                     @Cached JSToNumericNode rvalToNumericNode,
@@ -181,7 +185,7 @@ public abstract class JSUnsignedRightShiftNode extends JSBinaryNode {
         return innerShiftNode.executeNumber(lnum, rnum);
     }
 
-    protected static boolean isHandled(Object lval, Object rval) {
+    public static boolean isHandled(Object lval, Object rval) {
         return (lval instanceof Integer || lval instanceof Double || lval instanceof SafeInteger) && (rval instanceof Integer || rval instanceof Double || rval instanceof SafeInteger);
     }
 

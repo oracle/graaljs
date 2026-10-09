@@ -41,11 +41,12 @@
 package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
-
-import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -64,16 +65,12 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 @NodeInfo(shortName = "in")
 public abstract class InNode extends JSBinaryNode {
 
-    protected final JSContext context;
-    @Child private JSHasPropertyNode hasPropertyNode;
-
-    protected InNode(JSContext context, JavaScriptNode left, JavaScriptNode right) {
+    protected InNode(JavaScriptNode left, JavaScriptNode right) {
         super(left, right);
-        this.context = context;
     }
 
-    public static InNode create(JSContext context, JavaScriptNode left, JavaScriptNode right) {
-        return InNodeGen.create(context, left, right);
+    public static InNode create(JavaScriptNode left, JavaScriptNode right) {
+        return InNodeGen.create(left, right);
     }
 
     @Override
@@ -82,68 +79,70 @@ public abstract class InNode extends JSBinaryNode {
     }
 
     @Specialization(guards = {"!isJSProxy(haystack)"})
-    protected boolean doObject(Object needle, JSObject haystack) {
-        return getHasPropertyNode().executeBoolean(haystack, needle);
+    public static boolean doObject(Object needle, JSObject haystack,
+                    @Shared @Cached JSHasPropertyNode hasPropertyNode) {
+        return hasPropertyNode.executeBoolean(haystack, needle);
     }
 
     @Specialization
-    protected boolean doProxy(Object needle, JSProxyObject haystack,
+    public static boolean doProxy(Object needle, JSProxyObject haystack,
+                    @Bind @SuppressWarnings("unused") JSContext context,
                     @Cached("create(context)") JSProxyHasPropertyNode proxyHasPropertyNode) {
         return proxyHasPropertyNode.executeWithTargetAndKeyBoolean(haystack, needle);
     }
 
     @Specialization(guards = "isForeignObject(haystack)")
-    protected boolean doForeign(Object needle, Object haystack,
+    public static boolean doForeign(Object needle, Object haystack,
+                    @Bind Node node,
                     @Cached IsObjectNode isObjectNode,
+                    @Shared @Cached JSHasPropertyNode hasPropertyNode,
                     @Cached InlinedBranchProfile errorBranch) {
         if (isObjectNode.executeBoolean(haystack)) {
-            return getHasPropertyNode().executeBoolean(haystack, needle);
+            return hasPropertyNode.executeBoolean(haystack, needle);
         } else {
-            errorBranch.enter(this);
-            throw Errors.createTypeErrorNotAnObject(haystack, this);
+            errorBranch.enter(node);
+            throw Errors.createTypeErrorNotAnObject(haystack, node);
         }
     }
 
     @Specialization(guards = "isNullOrUndefined(haystack)")
-    protected Object doNullOrUndefined(@SuppressWarnings("unused") Object needle, Object haystack) {
-        throw Errors.createTypeErrorNotAnObject(haystack, this);
+    public static Object doNullOrUndefined(@SuppressWarnings("unused") Object needle, Object haystack,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotAnObject(haystack, node);
     }
 
     @Specialization
-    protected Object doSymbol(@SuppressWarnings("unused") Object needle, Symbol haystack) {
-        throw Errors.createTypeErrorNotAnObject(haystack, this);
+    public static Object doSymbol(@SuppressWarnings("unused") Object needle, Symbol haystack,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotAnObject(haystack, node);
     }
 
     @Specialization
-    protected Object doTString(@SuppressWarnings("unused") Object needle, TruffleString haystack) {
-        throw Errors.createTypeErrorNotAnObject(haystack, this);
+    public static Object doTString(@SuppressWarnings("unused") Object needle, TruffleString haystack,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotAnObject(haystack, node);
     }
 
     @Specialization
-    protected Object doSafeInteger(@SuppressWarnings("unused") Object needle, SafeInteger haystack) {
-        throw Errors.createTypeErrorNotAnObject(haystack, this);
+    public static Object doSafeInteger(@SuppressWarnings("unused") Object needle, SafeInteger haystack,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotAnObject(haystack, node);
     }
 
     @Specialization
-    protected Object doBigInt(@SuppressWarnings("unused") Object needle, BigInt haystack) {
-        throw Errors.createTypeErrorNotAnObject(haystack, this);
+    public static Object doBigInt(@SuppressWarnings("unused") Object needle, BigInt haystack,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotAnObject(haystack, node);
     }
 
     @Specialization(guards = "!isTruffleObject(haystack)")
-    protected Object doNotTruffleObject(@SuppressWarnings("unused") Object needle, Object haystack) {
-        throw Errors.createTypeErrorNotAnObject(haystack, this);
-    }
-
-    private JSHasPropertyNode getHasPropertyNode() {
-        if (hasPropertyNode == null) {
-            CompilerDirectives.transferToInterpreterAndInvalidate();
-            hasPropertyNode = insert(JSHasPropertyNode.create());
-        }
-        return hasPropertyNode;
+    public static Object doNotTruffleObject(@SuppressWarnings("unused") Object needle, Object haystack,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotAnObject(haystack, node);
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return InNodeGen.create(context, cloneUninitialized(getLeft(), materializedTags), cloneUninitialized(getRight(), materializedTags));
+        return InNodeGen.create(cloneUninitialized(getLeft(), materializedTags), cloneUninitialized(getRight(), materializedTags));
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,11 +41,12 @@
 package com.oracle.truffle.js.nodes.cast;
 
 import java.util.Set;
-
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -67,23 +68,24 @@ public abstract class JSToPropertyKeyNode extends JavaScriptBaseNode {
     public abstract Object execute(Object operand);
 
     @Specialization
-    protected TruffleString doTString(TruffleString value) {
+    public static TruffleString doTString(TruffleString value) {
         return value;
     }
 
     @Specialization
-    protected Symbol doSymbol(Symbol value) {
+    public static Symbol doSymbol(Symbol value) {
         return value;
     }
 
     // !isString intentionally omitted
     @Specialization(guards = {"!isSymbol(value)"})
-    protected Object doOther(Object value,
+    public static Object doOther(Object value,
+                    @Bind Node node,
                     @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Cached JSToStringNode toStringNode,
                     @Cached InlinedConditionProfile isSymbol) {
         Object key = toPrimitiveNode.executeHintString(value);
-        if (isSymbol.profile(this, key instanceof Symbol)) {
+        if (isSymbol.profile(node, key instanceof Symbol)) {
             return key;
         } else {
             return toStringNode.executeString(key);
@@ -104,7 +106,7 @@ public abstract class JSToPropertyKeyNode extends JavaScriptBaseNode {
         }
 
         @Specialization
-        protected static Object doDefault(Object value,
+        public static Object doDefault(Object value,
                         @Cached JSToPropertyKeyNode toPropertyKeyNode) {
             return toPropertyKeyNode.execute(value);
         }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,7 +41,6 @@
 package com.oracle.truffle.js.nodes.module;
 
 import java.util.Set;
-
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
@@ -70,13 +69,13 @@ public abstract class ImportMetaNode extends JavaScriptNode {
     }
 
     @Specialization(guards = {"importMeta != null"})
-    protected static JSObject getImportMeta(@SuppressWarnings("unused") JSModuleRecord module,
+    public static JSObject getImportMeta(@SuppressWarnings("unused") JSModuleRecord module,
                     @Bind("module.getImportMetaOrNull()") JSObject importMeta) {
         return importMeta;
     }
 
     @Fallback
-    protected static JSObject createImportMeta(Object module,
+    public static JSObject createImportMeta(Object module,
                     @Cached CreateImportMetaNode createImportMetaNode) {
         return ((JSModuleRecord) module).getImportMeta(createImportMetaNode);
     }

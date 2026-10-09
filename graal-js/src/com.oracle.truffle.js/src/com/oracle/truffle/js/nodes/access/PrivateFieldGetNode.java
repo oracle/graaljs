@@ -83,6 +83,11 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
     private static final Object MISSING = null;
 
     @NeverDefault
+    public static PrivateFieldGetNode create(JSContext context, TruffleString keyName) {
+        return create(null, null, context, keyName);
+    }
+
+    @NeverDefault
     public static PrivateFieldGetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JSContext context, TruffleString keyName) {
         return PrivateFieldGetNodeGen.create(targetNode, keyNode, context, keyName);
     }
@@ -93,6 +98,8 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
         this.context = context;
         this.keyName = Objects.requireNonNull(keyName);
     }
+
+    public abstract Object executeEvaluated(Object target, Object key);
 
     @SuppressWarnings("truffle-static-method")
     @Specialization

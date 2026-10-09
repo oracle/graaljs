@@ -134,13 +134,16 @@ public class ImportCallNode extends JavaScriptNode {
 
     @Override
     public Object execute(VirtualFrame frame) {
-        ScriptOrModule referencingScriptOrModule = activeScriptOrModule;
         Object specifier = argRefNode.execute(frame);
         Object options = Undefined.instance;
         if (optionsRefNode != null) {
             options = optionsRefNode.execute(frame);
         }
+        return executeEvaluated(specifier, options);
+    }
 
+    public Object executeEvaluated(Object specifier, Object options) {
+        ScriptOrModule referencingScriptOrModule = activeScriptOrModule;
         PromiseCapabilityRecord promiseCapability = newPromiseCapability();
         TruffleString specifierString;
         try {

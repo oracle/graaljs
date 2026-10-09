@@ -45,6 +45,7 @@ import java.util.Set;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Fallback;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.object.DynamicObject;
@@ -68,6 +69,11 @@ public abstract class PrivateBrandCheckNode extends JavaScriptNode {
     @Child @Executed protected JavaScriptNode targetNode;
     @Child @Executed protected JavaScriptNode brandNode;
 
+    @NeverDefault
+    public static PrivateBrandCheckNode create() {
+        return create(null, null);
+    }
+
     public static PrivateBrandCheckNode create(JavaScriptNode targetNode, JavaScriptNode brandNode) {
         return PrivateBrandCheckNodeGen.create(targetNode, brandNode);
     }
@@ -76,6 +82,8 @@ public abstract class PrivateBrandCheckNode extends JavaScriptNode {
         this.targetNode = targetNode;
         this.brandNode = brandNode;
     }
+
+    public abstract Object executeEvaluated(Object target, Object brand);
 
     @Specialization
     Object doInstance(JSObject target, HiddenKey brandKey,

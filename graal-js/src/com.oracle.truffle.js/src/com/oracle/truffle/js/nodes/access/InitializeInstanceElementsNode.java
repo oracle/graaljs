@@ -110,6 +110,7 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
         return InitializeInstanceElementsNodeGen.create(context, targetNode, constructorNode);
     }
 
+    @NeverDefault
     public static InitializeInstanceElementsNode create(JSContext context) {
         return InitializeInstanceElementsNodeGen.create(context, null, null);
     }
@@ -118,7 +119,7 @@ public abstract class InitializeInstanceElementsNode extends JavaScriptNode {
         return executeEvaluated(targetConstructor, Undefined.instance, staticElements, EMPTY_INITIALIZERS, Undefined.instance);
     }
 
-    protected abstract Object executeEvaluated(Object target, Object constructor, ClassElementDefinitionRecord[] fields, Object[] initializers, Object brand);
+    public abstract Object executeEvaluated(Object target, Object constructor, ClassElementDefinitionRecord[] fields, Object[] initializers, Object brand);
 
     @ExplodeLoop(kind = LoopExplosionKind.FULL_UNROLL)
     @Specialization

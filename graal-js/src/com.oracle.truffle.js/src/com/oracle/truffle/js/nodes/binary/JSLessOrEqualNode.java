@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -63,6 +63,7 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
 @NodeInfo(shortName = "<=")
+@SuppressWarnings("truffle")
 public abstract class JSLessOrEqualNode extends JSCompareNode {
 
     protected JSLessOrEqualNode(JavaScriptNode left, JavaScriptNode right) {
@@ -80,77 +81,77 @@ public abstract class JSLessOrEqualNode extends JSCompareNode {
     public abstract boolean executeBoolean(Object a, Object b);
 
     @Specialization
-    protected static boolean doInt(int a, int b) {
+    public static boolean doInt(int a, int b) {
         return a <= b;
     }
 
     @Specialization
-    protected static boolean doSafeInteger(int a, SafeInteger b) {
+    public static boolean doSafeInteger(int a, SafeInteger b) {
         return a <= b.longValue();
     }
 
     @Specialization
-    protected static boolean doSafeInteger(SafeInteger a, int b) {
+    public static boolean doSafeInteger(SafeInteger a, int b) {
         return a.longValue() <= b;
     }
 
     @Specialization
-    protected static boolean doSafeInteger(SafeInteger a, SafeInteger b) {
+    public static boolean doSafeInteger(SafeInteger a, SafeInteger b) {
         return a.longValue() <= b.longValue();
     }
 
     @Specialization
-    protected static boolean doLong(long a, long b) {
+    public static boolean doLong(long a, long b) {
         return a <= b;
     }
 
     @Specialization
-    protected static boolean doDouble(double a, double b) {
+    public static boolean doDouble(double a, double b) {
         return a <= b;
     }
 
     @Specialization
-    protected static boolean doString(TruffleString a, TruffleString b,
+    public static boolean doString(TruffleString a, TruffleString b,
                     @Cached TruffleString.CompareCharsUTF16Node compareNode) {
         return Strings.compareTo(compareNode, a, b) <= 0;
     }
 
     @Specialization
-    protected static boolean doStringDouble(TruffleString a, double b,
+    public static boolean doStringDouble(TruffleString a, double b,
                     @Shared @Cached JSStringToNumberNode stringToDouble) {
         return doDouble(stringToDouble.execute(a), b);
     }
 
     @Specialization
-    protected static boolean doDoubleString(double a, TruffleString b,
+    public static boolean doDoubleString(double a, TruffleString b,
                     @Shared @Cached JSStringToNumberNode stringToDouble) {
         return doDouble(a, stringToDouble.execute(b));
     }
 
     @Specialization
-    protected static boolean doStringBigInt(TruffleString a, BigInt b) {
+    public static boolean doStringBigInt(TruffleString a, BigInt b) {
         BigInt aBigInt = JSRuntime.stringToBigInt(a);
         return (aBigInt == null) ? false : doBigInt(aBigInt, b);
     }
 
     @Specialization
-    protected static boolean doBigIntString(BigInt a, TruffleString b) {
+    public static boolean doBigIntString(BigInt a, TruffleString b) {
         BigInt bBigInt = JSRuntime.stringToBigInt(b);
         return (bBigInt == null) ? false : doBigInt(a, bBigInt);
     }
 
     @Specialization
-    protected static boolean doBigInt(BigInt a, BigInt b) {
+    public static boolean doBigInt(BigInt a, BigInt b) {
         return a.compareTo(b) <= 0;
     }
 
     @Specialization
-    protected static boolean doBigIntAndInt(BigInt a, int b) {
+    public static boolean doBigIntAndInt(BigInt a, int b) {
         return a.compareValueTo(b) <= 0;
     }
 
     @Specialization
-    protected static boolean doBigIntAndNumber(BigInt a, double b) {
+    public static boolean doBigIntAndNumber(BigInt a, double b) {
         if (Double.isNaN(b)) {
             return false;
         }
@@ -158,12 +159,12 @@ public abstract class JSLessOrEqualNode extends JSCompareNode {
     }
 
     @Specialization
-    protected static boolean doIntAndBigInt(int a, BigInt b) {
+    public static boolean doIntAndBigInt(int a, BigInt b) {
         return b.compareValueTo(a) >= 0;
     }
 
     @Specialization
-    protected static boolean doNumberAndBigInt(double a, BigInt b) {
+    public static boolean doNumberAndBigInt(double a, BigInt b) {
         if (Double.isNaN(a)) {
             return false;
         }
@@ -172,7 +173,7 @@ public abstract class JSLessOrEqualNode extends JSCompareNode {
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected static boolean doOverloaded(Object a, Object b,
+    public static boolean doOverloaded(Object a, Object b,
                     @Bind Node node,
                     @Cached("createHintNumberRightToLeft(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode) {
@@ -184,7 +185,7 @@ public abstract class JSLessOrEqualNode extends JSCompareNode {
         }
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.ANGLE_BRACKET_OPEN;
     }
 
@@ -192,7 +193,7 @@ public abstract class JSLessOrEqualNode extends JSCompareNode {
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {
                     "doString", "doStringDouble", "doDoubleString", "doStringBigInt", "doBigIntString",
                     "doBigInt", "doBigIntAndInt", "doIntAndBigInt", "doBigIntAndNumber", "doNumberAndBigInt"})
-    protected static boolean doGeneric(Object a, Object b,
+    public static boolean doGeneric(Object a, Object b,
                     @Cached JSToStringOrNumberNode toStringOrNumber1,
                     @Cached JSToPrimitiveNode toPrimitive1,
                     @Cached JSToStringOrNumberNode toStringOrNumber2,

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -84,6 +84,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
  */
 @NodeInfo(shortName = "==")
 @ImportStatic({JSRuntime.class, JSInteropUtil.class, JSConfig.class})
+@SuppressWarnings("truffle")
 public abstract class JSEqualNode extends JSCompareNode {
 
     protected JSEqualNode(JavaScriptNode left, JavaScriptNode right) {
@@ -117,128 +118,128 @@ public abstract class JSEqualNode extends JSCompareNode {
     public abstract boolean executeBoolean(Object left, Object right);
 
     @Specialization
-    protected static boolean doInt(int a, int b) {
+    public static boolean doInt(int a, int b) {
         return a == b;
     }
 
     @Specialization
-    protected static boolean doIntBoolean(int a, boolean b) {
+    public static boolean doIntBoolean(int a, boolean b) {
         return a == (b ? 1 : 0);
     }
 
     @Specialization
-    protected static boolean doLong(long a, long b) {
+    public static boolean doLong(long a, long b) {
         return a == b;
     }
 
     @Specialization
-    protected static boolean doDouble(double a, double b) {
+    public static boolean doDouble(double a, double b) {
         return a == b;
     }
 
     @Specialization
-    protected static boolean doBigInt(BigInt a, BigInt b) {
+    public static boolean doBigInt(BigInt a, BigInt b) {
         return a.compareTo(b) == 0;
     }
 
     @Specialization
-    protected static boolean doDoubleString(double a, TruffleString b,
+    public static boolean doDoubleString(double a, TruffleString b,
                     @Shared @Cached JSStringToNumberNode stringToDouble) {
         return doDouble(a, stringToDouble.execute(b));
     }
 
     @Specialization
-    protected static boolean doDoubleBoolean(double a, boolean b) {
+    public static boolean doDoubleBoolean(double a, boolean b) {
         return doDouble(a, b ? 1.0 : 0.0);
     }
 
     @Specialization
-    protected static boolean doBoolean(boolean a, boolean b) {
+    public static boolean doBoolean(boolean a, boolean b) {
         return a == b;
     }
 
     @Specialization
-    protected static boolean doBooleanInt(boolean a, int b) {
+    public static boolean doBooleanInt(boolean a, int b) {
         return (a ? 1 : 0) == b;
     }
 
     @Specialization
-    protected static boolean doBooleanDouble(boolean a, double b) {
+    public static boolean doBooleanDouble(boolean a, double b) {
         return doDouble((a ? 1.0 : 0.0), b);
     }
 
     @Specialization
-    protected static boolean doBooleanString(boolean a, TruffleString b,
+    public static boolean doBooleanString(boolean a, TruffleString b,
                     @Shared @Cached JSStringToNumberNode stringToDouble) {
         return doBooleanDouble(a, stringToDouble.execute(b));
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = "isReferenceEquals(a, b)")
-    protected static boolean doStringIdentity(TruffleString a, TruffleString b) {
+    public static boolean doStringIdentity(TruffleString a, TruffleString b) {
         return true;
     }
 
     @Specialization(replaces = "doStringIdentity")
-    protected static boolean doString(TruffleString a, TruffleString b,
+    public static boolean doString(TruffleString a, TruffleString b,
                     @Cached TruffleString.EqualNode equalsNode) {
         return Strings.equals(equalsNode, a, b);
     }
 
     @Specialization
-    protected static boolean doStringDouble(TruffleString a, double b,
+    public static boolean doStringDouble(TruffleString a, double b,
                     @Shared @Cached JSStringToNumberNode stringToDouble) {
         return doDouble(stringToDouble.execute(a), b);
     }
 
     @Specialization
-    protected static boolean doStringBoolean(TruffleString a, boolean b,
+    public static boolean doStringBoolean(TruffleString a, boolean b,
                     @Shared @Cached JSStringToNumberNode stringToDouble) {
         return doDoubleBoolean(stringToDouble.execute(a), b);
     }
 
     @Specialization
-    protected static boolean doStringBigInt(TruffleString a, BigInt b) {
+    public static boolean doStringBigInt(TruffleString a, BigInt b) {
         BigInt aBigInt = JSRuntime.stringToBigInt(a);
         return (aBigInt != null) ? aBigInt.compareTo(b) == 0 : false;
     }
 
     @Specialization
-    protected static boolean doBigIntString(BigInt a, TruffleString b) {
+    public static boolean doBigIntString(BigInt a, TruffleString b) {
         return doStringBigInt(b, a);
     }
 
     @Specialization
-    protected static boolean doBooleanBigInt(boolean a, BigInt b) {
+    public static boolean doBooleanBigInt(boolean a, BigInt b) {
         return doBigInt(a ? BigInt.ONE : BigInt.ZERO, b);
     }
 
     @Specialization
-    protected static boolean doBigIntBoolean(BigInt a, boolean b) {
+    public static boolean doBigIntBoolean(BigInt a, boolean b) {
         return doBooleanBigInt(b, a);
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"isNullOrUndefined(a)", "isNullOrUndefined(b)"})
-    protected static boolean doBothNullOrUndefined(Object a, Object b) {
+    public static boolean doBothNullOrUndefined(Object a, Object b) {
         return true;
     }
 
     @Specialization(guards = {"isNullOrUndefined(a)"})
-    protected static boolean doLeftNullOrUndefined(@SuppressWarnings("unused") Object a, Object b,
+    public static boolean doLeftNullOrUndefined(@SuppressWarnings("unused") Object a, Object b,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary bInterop) {
         return isNullish(b, bInterop);
     }
 
     @Specialization(guards = {"isNullOrUndefined(b)"})
-    protected static boolean doRightNullOrUndefined(Object a, @SuppressWarnings("unused") Object b,
+    public static boolean doRightNullOrUndefined(Object a, @SuppressWarnings("unused") Object b,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary aInterop) {
         return isNullish(a, aInterop);
     }
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected static boolean doOverloaded(Object a, Object b,
+    public static boolean doOverloaded(Object a, Object b,
                     @Bind Node node,
                     @Cached("createHintDefault(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode) {
@@ -249,25 +250,25 @@ public abstract class JSEqualNode extends JSCompareNode {
         }
     }
 
-    protected static TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_EQUALS_EQUALS;
     }
 
     // null-or-undefined check on one argument suffices
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"})
-    protected static boolean doJSObject(JSObject a, JSDynamicObject b) {
+    public static boolean doJSObject(JSObject a, JSDynamicObject b) {
         return a == b;
     }
 
     // null-or-undefined check on one argument suffices
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"})
-    protected static boolean doJSObject(JSDynamicObject a, JSObject b) {
+    public static boolean doJSObject(JSDynamicObject a, JSObject b) {
         return a == b;
     }
 
     @InliningCutoff
     @Specialization(guards = {"!hasOverloadedOperators(a)", "isPrimitiveNode.executeBoolean(b)"})
-    protected static boolean doJSObjectVsPrimitive(JSObject a, Object b,
+    public static boolean doJSObjectVsPrimitive(JSObject a, Object b,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary bInterop,
                     @Shared @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Shared @Cached @SuppressWarnings("unused") IsPrimitiveNode isPrimitiveNode,
@@ -280,7 +281,7 @@ public abstract class JSEqualNode extends JSCompareNode {
 
     @InliningCutoff
     @Specialization(guards = {"!hasOverloadedOperators(b)", "isPrimitiveNode.executeBoolean(a)"})
-    protected static boolean doJSObjectVsPrimitive(Object a, JSObject b,
+    public static boolean doJSObjectVsPrimitive(Object a, JSObject b,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary aInterop,
                     @Shared @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Shared @Cached @SuppressWarnings("unused") IsPrimitiveNode isPrimitiveNode,
@@ -292,12 +293,12 @@ public abstract class JSEqualNode extends JSCompareNode {
     }
 
     @Specialization
-    protected static boolean doBigIntAndInt(BigInt a, int b) {
+    public static boolean doBigIntAndInt(BigInt a, int b) {
         return a.compareValueTo(b) == 0;
     }
 
     @Specialization
-    protected static boolean doBigIntAndNumber(BigInt a, double b) {
+    public static boolean doBigIntAndNumber(BigInt a, double b) {
         if (Double.isNaN(b)) {
             return false;
         }
@@ -305,37 +306,38 @@ public abstract class JSEqualNode extends JSCompareNode {
     }
 
     @Specialization
-    protected static boolean doIntAndBigInt(int a, BigInt b) {
+    public static boolean doIntAndBigInt(int a, BigInt b) {
         return b.compareValueTo(a) == 0;
     }
 
     @Specialization
-    protected static boolean doNumberAndBigInt(double a, BigInt b) {
+    public static boolean doNumberAndBigInt(double a, BigInt b) {
         return doBigIntAndNumber(b, a);
     }
 
     @Specialization
-    protected static boolean doSymbol(Symbol a, Symbol b) {
+    public static boolean doSymbol(Symbol a, Symbol b) {
         return a == b;
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"!isSymbol(b)", "!isObjectNode.executeBoolean(b)"})
-    protected static boolean doSymbolNotSymbol(Symbol a, Object b,
+    public static boolean doSymbolNotSymbol(Symbol a, Object b,
                     @Shared @Cached IsObjectNode isObjectNode) {
         return false;
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"!isSymbol(a)", "!isObjectNode.executeBoolean(a)"})
-    protected static boolean doSymbolNotSymbol(Object a, Symbol b,
+    public static boolean doSymbolNotSymbol(Object a, Symbol b,
                     @Shared @Cached IsObjectNode isObjectNode) {
         return false;
     }
 
     @InliningCutoff
     @Specialization(guards = "isAForeign || isBForeign")
-    protected final boolean doForeign(Object a, Object b,
+    public static boolean doForeign(Object a, Object b,
+                    @Bind Node node,
                     @Bind("isForeignObjectOrNumber(a)") boolean isAForeign,
                     @Bind("isForeignObjectOrNumber(b)") boolean isBForeign,
                     @Shared @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary aInterop,
@@ -365,18 +367,18 @@ public abstract class JSEqualNode extends JSCompareNode {
         Object primB = !isBPrimitive || isBForeign ? toPrimitiveNode.executeHintDefault(b) : b;
         // Now that both are primitive values, we can compare them using normal JS semantics.
         assert !JSGuards.isForeignObject(primA) && !JSGuards.isForeignObject(primB);
-        primA = longToBigIntA.execute(this, primA);
-        primB = longToBigIntB.execute(this, primB);
+        primA = longToBigIntA.execute(node, primA);
+        primB = longToBigIntB.execute(node, primB);
         return nestedEqualNode.executeBoolean(primA, primB);
     }
 
     @Fallback
-    protected static boolean doFallback(Object a, Object b) {
+    public static boolean doFallback(Object a, Object b) {
         assert !JSRuntime.equal(a, b) : a + " (" + (a == null ? "null" : a.getClass()) + ")" + ", " + b + " (" + (b == null ? "null" : b.getClass()) + ")";
         return false;
     }
 
-    protected static boolean isNullish(Object value, InteropLibrary interop) {
+    public static boolean isNullish(Object value, InteropLibrary interop) {
         return JSRuntime.isNullOrUndefined(value) || interop.isNull(value);
     }
 

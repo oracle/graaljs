@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -71,48 +71,48 @@ public abstract class IsConstructorNode extends JavaScriptBaseNode {
     public abstract boolean executeBoolean(Object operand);
 
     @Specialization
-    protected static boolean doJSFunction(JSFunctionObject function) {
+    public static boolean doJSFunction(JSFunctionObject function) {
         return JSFunction.isConstructor(function);
     }
 
     @Specialization
-    protected static boolean doJSProxy(JSProxyObject proxy) {
+    public static boolean doJSProxy(JSProxyObject proxy) {
         return JSRuntime.isConstructorProxy(proxy);
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"isJSDynamicObject(other)", "!isJSFunction(other)", "!isJSProxy(other)"})
-    protected static boolean doOther(Object other) {
+    public static boolean doOther(Object other) {
         return false;
     }
 
     @Specialization
-    protected static boolean doString(@SuppressWarnings("unused") TruffleString string) {
+    public static boolean doString(@SuppressWarnings("unused") TruffleString string) {
         return false;
     }
 
     @Specialization
-    protected static boolean doBoolean(@SuppressWarnings("unused") boolean value) {
+    public static boolean doBoolean(@SuppressWarnings("unused") boolean value) {
         return false;
     }
 
     @Specialization
-    protected static boolean doNumber(@SuppressWarnings("unused") Number number) {
+    public static boolean doNumber(@SuppressWarnings("unused") Number number) {
         return false;
     }
 
     @Specialization
-    protected static boolean doSymbol(@SuppressWarnings("unused") Symbol symbol) {
+    public static boolean doSymbol(@SuppressWarnings("unused") Symbol symbol) {
         return false;
     }
 
     @Specialization
-    protected static boolean doBigInt(@SuppressWarnings("unused") BigInt bigInt) {
+    public static boolean doBigInt(@SuppressWarnings("unused") BigInt bigInt) {
         return false;
     }
 
     @Specialization(guards = "isForeignObject(obj)", limit = "InteropLibraryLimit")
-    protected static boolean doTruffleObject(Object obj,
+    public static boolean doTruffleObject(Object obj,
                     @CachedLibrary("obj") InteropLibrary interop) {
         return interop.isInstantiable(obj);
     }

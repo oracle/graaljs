@@ -85,23 +85,22 @@ public abstract class JSRightShiftNode extends JSBinaryNode {
     public abstract Object execute(Object a, Object b);
 
     @Specialization
-    protected int doInteger(int a, int b) {
+    public static int doInteger(int a, int b) {
         return a >> b;
     }
 
     @Specialization
-    protected BigInt doBigInt(BigInt a, BigInt b,
-                    @Cached JSLeftShiftNode leftShift) {
-        return leftShift.doBigInt(a, b.negate());
+    public static BigInt doBigInt(BigInt a, BigInt b) {
+        return JSLeftShiftNode.doBigInt(a, b.negate());
     }
 
     @Specialization(guards = "!largerThan2e32(b)")
-    protected int doIntDouble(int a, double b) {
+    public static int doIntDouble(int a, double b) {
         return a >> (int) ((long) b);
     }
 
     @Specialization
-    protected Object doDouble(double a, double b,
+    public static Object doDouble(double a, double b,
                     @Cached @Shared JSRightShiftNode rightShift,
                     @Cached JSToInt32Node leftInt32,
                     @Cached JSToUInt32Node rightUInt32) {
@@ -111,17 +110,17 @@ public abstract class JSRightShiftNode extends JSBinaryNode {
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.ANGLE_BRACKET_CLOSE_2;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {"doInteger", "doIntDouble", "doDouble", "doBigInt"})
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached @Shared JSRightShiftNode rightShift,
                     @Cached JSToNumericNode leftToNumeric,

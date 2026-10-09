@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.arguments;
 import java.util.Set;
 
 import com.oracle.truffle.api.dsl.Idempotent;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -91,7 +92,8 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         this.putCallerNode = strict && context.getEcmaScriptVersion() < JSConfig.ECMAScript2017 ? DynamicObject.PutNode.create() : null;
     }
 
-    public static JavaScriptNode create(JSContext context, boolean strict, int leadingArgCount, int parameterCount) {
+    @NeverDefault
+    public static ArgumentsObjectNode create(JSContext context, boolean strict, int leadingArgCount, int parameterCount) {
         return ArgumentsObjectNodeGen.create(context, strict, leadingArgCount, parameterCount);
     }
 

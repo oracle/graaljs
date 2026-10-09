@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,11 +41,13 @@
 package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
-
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.InstrumentableNode;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
@@ -91,6 +93,13 @@ public abstract class JSNotNode extends JSUnaryNode {
         return JSNotNodeGen.create(operand);
     }
 
+    @NeverDefault
+    public static JSNotNode create() {
+        return JSNotNodeGen.create(null);
+    }
+
+    public abstract boolean executeBoolean(Object value);
+
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
         if (tag == UnaryOperationTag.class) {
@@ -114,14 +123,15 @@ public abstract class JSNotNode extends JSUnaryNode {
     }
 
     @Specialization
-    protected boolean doBoolean(boolean a) {
+    public static boolean doBoolean(boolean a) {
         return !a;
     }
 
     @Specialization
-    protected boolean doNonBoolean(Object a,
+    public static boolean doNonBoolean(Object a,
+                    @Bind Node node,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode) {
-        return !toBooleanNode.executeBoolean(this, a);
+        return !toBooleanNode.executeBoolean(node, a);
     }
 
     @Override
