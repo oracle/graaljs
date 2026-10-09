@@ -524,6 +524,7 @@ public class MaterializationCorrectnessTest extends FineGrainedAccessTest {
         // Satisfy the base teardown without instrumenting the initial execution.
         binding = instrumenter.attachExecutionEventFactory(SourceSectionFilter.newBuilder().sourceIs(source -> false).build(), eventContext -> null);
         Class<?>[] tags = {JSTags.FunctionCallTag.class, JSTags.ReadPropertyTag.class, JSTags.ReadElementTag.class};
+        assumeFineGrainedTagsSupported(tags);
         for (String expression : List.of("super.foo(argument())", "super.foo?.(argument())", "super[0](argument())", "super[key()]?.(argument())")) {
             Value run = context.eval("js", """
                             (() => {
