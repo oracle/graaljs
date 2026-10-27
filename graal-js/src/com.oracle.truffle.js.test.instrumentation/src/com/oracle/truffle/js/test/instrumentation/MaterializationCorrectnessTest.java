@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.graalvm.polyglot.Source;
+import org.graalvm.polyglot.Value;
 import org.junit.Test;
 
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -515,6 +516,80 @@ public class MaterializationCorrectnessTest extends FineGrainedAccessTest {
                     }).exit();
                 }).exit();
             }).exit();
+        }
+    }
+
+    @Test
+    public void testSuperGetterReceiverAfterMaterialization() {
+        // Satisfy the base teardown without instrumenting the initial execution.
+        binding = instrumenter.attachExecutionEventFactory(SourceSectionFilter.newBuilder().sourceIs(source -> false).build(), eventContext -> null);
+        Class<?>[] tags = {JSTags.FunctionCallTag.class, JSTags.ReadPropertyTag.class, JSTags.ReadElementTag.class};
+        for (String expression : List.of("super.foo(argument())", "super.foo?.(argument())", "super[0](argument())", "super[key()]?.(argument())")) {
+            Value run = context.eval("js", """
+                            (() => {
+                                let receiver;
+                                let gets = 0, argumentsEvaluated = 0, keys = 0;
+                                const getter = function() {
+                                    if (this !== receiver) throw new Error('wrong getter receiver');
+                                    gets++;
+                                    return function(value) {
+                                        if (this !== receiver) throw new Error('wrong call receiver');
+                                        return this.marker + value;
+                                    };
+                                };
+                                const prototype = {};
+                                Object.defineProperty(prototype, 'foo', { get: getter });
+                                Object.defineProperty(prototype, '0', { get: getter });
+                                function argument() { argumentsEvaluated++; return 1; }
+                                function key() { keys++; return 0; }
+                                const object = {
+                                    __proto__: prototype,
+                                    run() { return %s; }
+                                };
+                                return () => {
+                                    receiver = { marker: 40 };
+                                    gets = argumentsEvaluated = keys = 0;
+                                    const result = Reflect.apply(object.run, receiver, []);
+                                    if (gets !== 1 || argumentsEvaluated !== 1 || keys !== %d) throw new Error('duplicate evaluation');
+                                    return result;
+                                };
+                            })()
+                            """.formatted(expression, expression.contains("key()") ? 1 : 0));
+            assertEquals(41, run.execute().asInt());
+            int[] reads = new int[2];
+            var listenerBinding = instrumenter.attachExecutionEventListener(SourceSectionFilter.newBuilder().tagIs(tags).build(), new ExecutionEventListener() {
+                private boolean isSuperRead(EventContext eventContext) {
+                    return (eventContext.hasTag(JSTags.ReadPropertyTag.class) || eventContext.hasTag(JSTags.ReadElementTag.class)) &&
+                                    eventContext.getInstrumentedSourceSection().getCharacters().toString().startsWith("super");
+                }
+
+                @Override
+                public void onEnter(EventContext eventContext, VirtualFrame frame) {
+                    if (isSuperRead(eventContext)) {
+                        reads[0]++;
+                    }
+                }
+
+                @Override
+                public void onReturnValue(EventContext eventContext, VirtualFrame frame, Object result) {
+                    if (isSuperRead(eventContext)) {
+                        reads[1]++;
+                    }
+                }
+
+                @Override
+                public void onReturnExceptional(EventContext eventContext, VirtualFrame frame, Throwable exception) {
+                }
+            });
+            try {
+                for (int i = 0; i < 3; i++) {
+                    assertEquals(41, run.execute().asInt());
+                }
+                assertEquals(expression, 3, reads[0]);
+                assertEquals(expression, 3, reads[1]);
+            } finally {
+                listenerBinding.dispose();
+            }
         }
     }
 }

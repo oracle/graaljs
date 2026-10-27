@@ -51,6 +51,7 @@ import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.nodes.Node;
@@ -135,6 +136,12 @@ public abstract class PrivateFieldGetNode extends JSTargetableNode implements Re
     Object missing(@SuppressWarnings("unused") Object target, Object key) {
         boolean fieldAccess = key instanceof HiddenKey;
         throw Errors.createTypeErrorCannotGetPrivateMember(fieldAccess, keyName, this);
+    }
+
+    // Prevent DSL generation from treating the receiver as the private-name input.
+    @Override
+    public final Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
+        return executeWithTarget(frame, target);
     }
 
     @Override

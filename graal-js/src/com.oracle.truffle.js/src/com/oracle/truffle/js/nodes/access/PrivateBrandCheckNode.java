@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -64,7 +64,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * <li>static private methods: the object needs to be {@code ==} the constructor.
  * </ul>
  */
-public abstract class PrivateBrandCheckNode extends JSTargetableNode {
+public abstract class PrivateBrandCheckNode extends JavaScriptNode {
     @Child @Executed protected JavaScriptNode targetNode;
     @Child @Executed protected JavaScriptNode brandNode;
 
@@ -100,11 +100,6 @@ public abstract class PrivateBrandCheckNode extends JSTargetableNode {
     Object denied(@SuppressWarnings("unused") Object target, @SuppressWarnings("unused") Object brand) {
         // PrivateFieldGet/PrivateFieldSet will throw the TypeError.
         return Undefined.instance;
-    }
-
-    @Override
-    public final JavaScriptNode getTarget() {
-        return targetNode;
     }
 
     @Override

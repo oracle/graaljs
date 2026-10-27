@@ -279,6 +279,7 @@ public class WriteElementNode extends JSTargetableNode {
         return executeWithTarget(frame, target, target);
     }
 
+    @Override
     public Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
         byte is = indexState;
         if (is == 0) {

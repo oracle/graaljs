@@ -716,7 +716,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         public final Object execute(VirtualFrame frame) {
             Object target = executeTarget(frame);
             Object receiver = evaluateReceiver(frame, target);
-            Object function = executeFunctionWithTarget(frame, target);
+            Object function = executeFunctionWithTarget(frame, target, receiver);
             // Note that the arguments must not be evaluated before the target.
             return executeCall(createArguments(frame, receiver, function));
         }
@@ -728,8 +728,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return functionTargetNode.evaluateTarget(frame);
         }
 
-        final Object executeFunctionWithTarget(VirtualFrame frame, Object target) {
-            return functionTargetNode.executeWithTarget(frame, target);
+        final Object executeFunctionWithTarget(VirtualFrame frame, Object target, Object receiver) {
+            return functionTargetNode.executeWithTarget(frame, target, receiver);
         }
 
         @Override
