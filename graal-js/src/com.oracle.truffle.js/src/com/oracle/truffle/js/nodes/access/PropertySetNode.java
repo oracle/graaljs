@@ -1149,8 +1149,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
             } else if (store instanceof JSModuleNamespaceObject ns && !(isOwnProperty() && ns.isSymbolLikeNamespaceKey(key))) {
                 return createReadOnlyPropertySetNode(thisJSObj, createShapeCheckNode(cacheShape, thisJSObj, proto, depth, false, false), isStrict, null);
             } else if (JSArrayBufferView.isJSArrayBufferView(store) && (key instanceof TruffleString indexStr) && JSRuntime.canonicalNumericIndexString(indexStr) != Undefined.instance) {
-                assert !JSArrayBufferView.isValidIntegerIndex((JSDynamicObject) store, (Number) JSRuntime.canonicalNumericIndexString(indexStr));
-                return new ReadOnlyPropertySetNode(createShapeCheckNode(cacheShape, thisJSObj, proto, depth, false, false), false);
+                // TypedArray [[Set]] must convert the value even when the index is invalid.
+                return createGenericPropertyNode();
             } else if (!JSRuntime.isObject(thisJSObj) || JSWebAssemblyExportedGC.isJSWebAssemblyExportedGCObject(thisJSObj)) {
                 return new TypeErrorPropertySetNode(createShapeCheckNode(cacheShape, thisJSObj, proto, depth, false, true));
             } else if (superProperty) {
