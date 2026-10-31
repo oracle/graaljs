@@ -72,7 +72,6 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
-import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSAbstractArray;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
@@ -783,7 +782,6 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         @Child private ForeignPropertySetNode foreignSetNode;
         private final JSClassProfile jsclassProfile = JSClassProfile.create();
         private final ConditionProfile isObject = ConditionProfile.create();
-        private final ConditionProfile isStrictSymbol = ConditionProfile.create();
         private final ConditionProfile isForeignObject = ConditionProfile.create();
 
         public GenericPropertySetNode() {
@@ -796,8 +794,6 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
             if (isObject.profile(JSDynamicObject.isJSDynamicObject(thisObj))) {
                 setValueInDynamicObject(thisObj, value, receiver, root);
-            } else if (isStrictSymbol.profile(root.isStrict() && thisObj instanceof Symbol)) {
-                throw Errors.createTypeError("Cannot create property on symbol", this);
             } else if (isForeignObject.profile(JSGuards.isForeignObject(thisObj))) {
                 if (foreignSetNode == null) {
                     CompilerDirectives.transferToInterpreterAndInvalidate();
