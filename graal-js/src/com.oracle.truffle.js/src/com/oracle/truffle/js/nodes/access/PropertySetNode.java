@@ -1170,7 +1170,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 // Nashorn never throws when setting inexistent properties on Java objects
                 doThrow = false;
             }
-            return new ReadOnlyPropertySetNode(new InstanceofCheckNode(thisObj.getClass()), doThrow);
+            return new ReadOnlyPropertySetNode(createPrimitiveReceiverCheck(thisObj, proto, depth), doThrow);
         }
     }
 
