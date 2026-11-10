@@ -5,6 +5,9 @@ The main focus is on user-observable behavior of the engine.
 Changelog may include unreleased versions.
 See [release calendar](https://www.graalvm.org/release-calendar/) for release dates.
 
+## Version 25.7
+* Added a new bytecode interpreter, available behind the experimental option `--js.bci=true`. The AST interpreter remains the default.
+
 ## Version 25.6
 * Updated Node.js to version 24.22.3.
 
