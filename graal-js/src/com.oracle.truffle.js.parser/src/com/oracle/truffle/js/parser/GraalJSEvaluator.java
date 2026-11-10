@@ -45,6 +45,7 @@ import static com.oracle.truffle.js.lang.JavaScriptLanguage.JSON_SOURCE_NAME_SUF
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.MODULE_MIME_TYPE;
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.MODULE_SOURCE_NAME_SUFFIX;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.Collection;
@@ -1017,6 +1018,13 @@ public final class GraalJSEvaluator implements JSParser {
 
     @Override
     public ScriptNode parseScript(JSContext context, Source source, ByteBuffer binary) {
+        if (BytecodeSnapshot.isBytecodeSnapshot(binary)) {
+            try {
+                return BytecodeSnapshot.deserialize(context, source, binary);
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Cannot deserialize bytecode snapshot", e);
+            }
+        }
         return ScriptNode.fromFunctionRoot((FunctionRootNode) new BinarySnapshotProvider(binary).apply(NodeFactory.getInstance(context), context, source));
     }
 

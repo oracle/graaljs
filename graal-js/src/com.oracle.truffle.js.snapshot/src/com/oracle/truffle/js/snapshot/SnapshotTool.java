@@ -59,13 +59,19 @@ import org.graalvm.polyglot.io.IOAccess;
 
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.nodes.NodeFactory;
+import com.oracle.truffle.js.nodes.ScriptNode;
+import com.oracle.truffle.js.parser.BytecodeSnapshot;
+import com.oracle.truffle.js.parser.JavaScriptTranslator;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSRealm;
 
 public class SnapshotTool {
 
-    private boolean binary = true;
+    private boolean bytecode = false;
+    private boolean binary = false;
+    private boolean javaSource = false;
     private boolean wrapped = false;
     private String outDir = null;
     private String inDir = null;
@@ -75,10 +81,12 @@ public class SnapshotTool {
     public SnapshotTool(String[] args) {
         for (String arg : args) {
             if (arg.startsWith("--")) {
-                if (arg.equals("--java")) {
-                    binary = false;
+                if (arg.equals("--bytecode")) {
+                    bytecode = true;
                 } else if (arg.equals("--binary")) {
                     binary = true;
+                } else if (arg.equals("--java")) {
+                    javaSource = true;
                 } else if (arg.equals("--wrapped")) {
                     wrapped = true;
                 } else if (arg.startsWith("--file=")) {
@@ -92,6 +100,9 @@ public class SnapshotTool {
                 }
             }
         }
+        if (!bytecode && !binary && !javaSource) {
+            binary = true;
+        }
     }
 
     public static void main(String[] args) throws InterruptedException, ExecutionException {
@@ -100,31 +111,16 @@ public class SnapshotTool {
 
     @SuppressWarnings("try")
     private void run() throws InterruptedException, ExecutionException {
-        List<Callable<Void>> tasks = new ArrayList<>();
         if (!srcFiles.isEmpty() && outDir != null) {
             try (var timeStats = new TimeStats()) {
-                for (String srcFileName : srcFiles) {
-                    File sourceFile = inDir == null ? new File(srcFileName) : Paths.get(inDir, srcFileName).toFile();
-                    File outputFile = Paths.get(outDir, srcFileName + (binary ? ".bin" : ".java")).toFile();
-                    if (!sourceFile.isFile()) {
-                        throw new IllegalArgumentException("Not a file: " + sourceFile);
-                    }
-
-                    tasks.add(() -> {
-                        try (var timer = timeStats.file(srcFileName)) {
-                            snapshotScriptFileTo(srcFileName, sourceFile, outputFile, binary, wrapped);
-                            return null;
-                        } catch (Exception e) {
-                            throw new RuntimeException(String.join(": ", srcFileName, e.getMessage()), e);
-                        }
-                    });
+                if (bytecode) {
+                    snapshotFiles(timeStats, false, true);
                 }
-
-                var executor = new ForkJoinPool(parallelism, pool -> new JSContextWorkerThread(pool), null, true);
-                var futures = executor.invokeAll(tasks);
-                // Check that all tasks succeeded.
-                for (var future : futures) {
-                    future.get();
+                if (binary) {
+                    snapshotFiles(timeStats, true, false);
+                }
+                if (javaSource) {
+                    snapshotFiles(timeStats, false, false);
                 }
             }
         } else {
@@ -132,24 +128,61 @@ public class SnapshotTool {
         }
     }
 
-    private static Context newContext() {
+    @SuppressWarnings("try")
+    private void snapshotFiles(TimeStats timeStats, boolean binaryOutput, boolean bytecodeOutput) throws InterruptedException, ExecutionException {
+        String extension = bytecodeOutput ? ".bci" : binaryOutput ? ".bin" : ".java";
+        List<Callable<Void>> tasks = new ArrayList<>();
+        for (String srcFileName : srcFiles) {
+            File sourceFile = inDir == null ? new File(srcFileName) : Paths.get(inDir, srcFileName).toFile();
+            String outputFileName = srcFileName + extension;
+            File outputFile = Paths.get(outDir, outputFileName).toFile();
+            if (!sourceFile.isFile()) {
+                throw new IllegalArgumentException("Not a file: " + sourceFile);
+            }
+
+            tasks.add(() -> {
+                try (var timer = timeStats.file(outputFileName)) {
+                    snapshotScriptFileTo(srcFileName, sourceFile, outputFile, binaryOutput, wrapped, bytecodeOutput);
+                    return null;
+                } catch (Exception e) {
+                    throw new RuntimeException(String.join(": ", outputFileName, e.getMessage()), e);
+                }
+            });
+        }
+
+        var executor = new ForkJoinPool(parallelism, pool -> new JSContextWorkerThread(pool, bytecodeOutput), null, true);
+        try {
+            var futures = executor.invokeAll(tasks);
+            // Check that all tasks succeeded.
+            for (var future : futures) {
+                future.get();
+            }
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    private static Context newContext(boolean bytecode) {
         return Context.newBuilder(JavaScriptLanguage.ID).allowExperimentalOptions(true).//
                         allowIO(IOAccess.newBuilder().allowHostFileAccess(true).build()).//
                         option(JSContextOptions.LAZY_TRANSLATION_NAME, "false").//
-                        option(JSContextOptions.USE_BCI_NAME, "false").//
+                        option(JSContextOptions.USE_BCI_NAME, Boolean.toString(bytecode)).//
                         build();
     }
 
     private static final class JSContextWorkerThread extends ForkJoinWorkerThread {
         private Context polyglotContext;
 
-        private JSContextWorkerThread(ForkJoinPool pool) {
+        private final boolean bytecode;
+
+        private JSContextWorkerThread(ForkJoinPool pool, boolean bytecode) {
             super(pool);
+            this.bytecode = bytecode;
         }
 
         @Override
         protected void onStart() {
-            polyglotContext = newContext();
+            polyglotContext = newContext(bytecode);
             polyglotContext.initialize(JavaScriptLanguage.ID);
             polyglotContext.enter();
         }
@@ -162,7 +195,7 @@ public class SnapshotTool {
     }
 
     private void usage() {
-        System.out.println("Usage: [--java|--binary|--wrapped] --outdir=DIR [--indir=DIR] --file=FILE [--file=FILE ...] [--threads=%d]".formatted(parallelism));
+        System.out.println("Usage: [--bytecode] [--binary] [--java] [--wrapped] --outdir=DIR [--indir=DIR] --file=FILE [--file=FILE ...] [--threads=%d]".formatted(parallelism));
     }
 
     private static String requireDirectory(String dir) {
@@ -172,7 +205,7 @@ public class SnapshotTool {
         return dir;
     }
 
-    private static void snapshotScriptFileTo(String fileName, File sourceFile, File outputFile, boolean binary, boolean wrapped) throws IOException {
+    private static void snapshotScriptFileTo(String fileName, File sourceFile, File outputFile, boolean binary, boolean wrapped, boolean bytecode) throws IOException {
         JSRealm realm = JavaScriptLanguage.getCurrentJSRealm();
         JSContext context = realm.getContext();
         Recording.logv("recording snapshot of %s", fileName);
@@ -195,10 +228,17 @@ public class SnapshotTool {
             prefix = "";
             suffix = "";
         }
-        final Recording rec = Recording.recordSource(source, context, false, prefix, suffix);
         outputFile.getParentFile().mkdirs();
         try (FileOutputStream outs = new FileOutputStream(outputFile)) {
-            rec.saveToStream(fileName, outs, binary);
+            if (bytecode) {
+                ScriptNode script = JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, source, false, prefix, suffix);
+                byte[] snapshot = BytecodeSnapshot.serialize(script, source);
+                BytecodeSnapshot.deserialize(context, source, java.nio.ByteBuffer.wrap(snapshot));
+                outs.write(snapshot);
+            } else {
+                Recording rec = Recording.recordSource(source, context, false, prefix, suffix);
+                rec.saveToStream(fileName, outs, binary);
+            }
         }
     }
 

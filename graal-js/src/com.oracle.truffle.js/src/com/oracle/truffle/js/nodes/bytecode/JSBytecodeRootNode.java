@@ -280,6 +280,7 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
                 enableTagInstrumentation = true, //
                 enableRootBodyTagging = false, //
                 enableQuickening = true, //
+                enableSerialization = true, //
                 boxingEliminationTypes = {int.class, double.class}, //
                 enableUncachedInterpreter = false, //
                 enableTailCallHandlers = true, //

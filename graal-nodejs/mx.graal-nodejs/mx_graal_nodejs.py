@@ -49,6 +49,10 @@ _is_windows = _current_os == 'windows'
 _current_arch = mx.get_arch()
 _config_files = [join(_suite.dir, f) for f in ('configure', 'configure.py')]
 _generated_config_files = [join(_suite.dir, f) for f in ('config.gypi', 'config.status', 'configure.pyc', 'config.mk', 'icu_config.gypi')]
+_core_module_snapshots = {
+    '--binary': '.bin',
+    #'--bytecode': '.bci',
+}
 
 class GraalNodeJsTags:
     allTests = 'all'
@@ -346,14 +350,19 @@ class PreparsedCoreModulesBuildTask(mx.ArchivableBuildTask):
 
         mx.run(['python3', join('tools', 'expand-js-modules.py'), outputDir] + [join('lib', m) for m in moduleSet] + macroFiles,
                cwd=_suite.dir)
-        if not (hasattr(self.args, "jdt") and self.args.jdt and not self.args.force_javac):
-            mx.run_java(['-cp', mx.classpath([snapshotToolDistribution]),
-                         '-Dpolyglot.engine.WarnInterpreterOnly=false',
+        if moduleSet and _core_module_snapshots:
+            mx.run_java([
+                    '-cp', mx.classpath([snapshotToolDistribution]),
+                    '-Dpolyglot.engine.WarnInterpreterOnly=false',
                     mx.distribution(snapshotToolDistribution).mainClass,
-                    '--binary', '--wrapped', '--outdir=' + outputDirBin, '--indir=' + outputDirBin] + ['--file=' + m for m in moduleSet],
-                    cwd=outputDirBin)
-        mx.run(['python3', join(_suite.dir, 'tools', 'snapshot2c.py'), 'node_snapshots.h'] + [join('lib', m + '.bin') for m in moduleSet],
-               cwd=outputDir)
+                    *_core_module_snapshots,
+                    '--wrapped',
+                    '--outdir=' + outputDirBin,
+                    '--indir=' + outputDirBin,
+                    *['--file=' + m for m in moduleSet],
+                ], cwd=outputDirBin)
+        snapshotFiles = [join('lib', m + ext) for m in moduleSet for ext in _core_module_snapshots.values()]
+        mx.run(['python3', join(_suite.dir, 'tools', 'snapshot2c.py'), 'node_snapshots.h'] + snapshotFiles, cwd=outputDir)
 
     def clean(self, forBuild=False):
         outputDir = self.subject.output_dir()
