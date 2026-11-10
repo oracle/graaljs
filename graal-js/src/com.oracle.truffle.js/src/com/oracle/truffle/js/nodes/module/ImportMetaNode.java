@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.nodes.module;
 
 import java.util.Set;
+
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
@@ -55,6 +57,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 /**
  * Returns the {@code import.meta} object of a module, initializing it if necessary.
  */
+@OperationProxy.Proxyable
 public abstract class ImportMetaNode extends JavaScriptNode {
 
     @Child @Executed JavaScriptNode moduleNode;

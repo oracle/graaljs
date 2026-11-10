@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -64,6 +66,7 @@ import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "<<")
 public abstract class JSLeftShiftNode extends JSBinaryNode {
 
@@ -83,6 +86,7 @@ public abstract class JSLeftShiftNode extends JSBinaryNode {
     public abstract Object execute(Object a, Object b);
 
     @Specialization
+    @ForceQuickening
     public static int doInteger(int a, int b) {
         return a << b;
     }

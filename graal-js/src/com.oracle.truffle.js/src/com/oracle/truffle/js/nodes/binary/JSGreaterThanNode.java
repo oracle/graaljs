@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -61,6 +63,7 @@ import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = ">")
 @SuppressWarnings("truffle")
 public abstract class JSGreaterThanNode extends JSCompareNode {
@@ -80,6 +83,7 @@ public abstract class JSGreaterThanNode extends JSCompareNode {
     public abstract boolean executeBoolean(Object a, Object b);
 
     @Specialization
+    @ForceQuickening
     public static boolean doInt(int a, int b) {
         return a > b;
     }

@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.GenerateCached;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -55,6 +56,7 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
  */
 @NodeInfo(shortName = "===")
 @SuppressWarnings("truffle") // suppress many instructions due to boxing elimination warning
+@OperationProxy.Proxyable
 @GenerateCached
 public abstract class JSStrictEqualNode extends JSIdenticalNode {
 

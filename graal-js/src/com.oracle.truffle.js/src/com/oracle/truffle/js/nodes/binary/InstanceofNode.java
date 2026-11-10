@@ -45,6 +45,7 @@ import java.util.Set;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -95,6 +96,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * ES6, 12.9.4: Runtime Semantics: InstanceofOperator(O, C).
  */
 @ImportStatic({JSConfig.class})
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "instanceof")
 public abstract class InstanceofNode extends JSBinaryNode {
     protected final JSContext context;

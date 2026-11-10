@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
+
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -59,6 +61,7 @@ import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.UnaryOperationTag;
 import com.oracle.truffle.js.runtime.JSConfig;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "!")
 public abstract class JSNotNode extends JSUnaryNode {
 

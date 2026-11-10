@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.nodes.cast;
 
 import java.util.Set;
+
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -58,6 +60,7 @@ import com.oracle.truffle.js.runtime.Symbol;
 /**
  * This implements the abstract operation ToPropertyKey(argument).
  */
+@OperationProxy.Proxyable
 public abstract class JSToPropertyKeyNode extends JavaScriptBaseNode {
 
     @NeverDefault

@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -70,6 +71,7 @@ import com.oracle.truffle.js.runtime.Symbol;
  * {@link JSEqualNode} for optimizing {@code a == undefined;} and {@code a == null;}
  *
  */
+@OperationProxy.Proxyable
 @ImportStatic({CompilerDirectives.class, JSConfig.class})
 public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
 

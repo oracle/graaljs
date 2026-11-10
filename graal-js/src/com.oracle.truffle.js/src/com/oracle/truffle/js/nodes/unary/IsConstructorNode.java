@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.unary;
 
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -61,6 +62,7 @@ import com.oracle.truffle.js.runtime.builtins.JSProxyObject;
  *
  * @see JSRuntime#isConstructor(Object)
  */
+@OperationProxy.Proxyable
 @ImportStatic({JSConfig.class})
 @GenerateUncached
 public abstract class IsConstructorNode extends JavaScriptBaseNode {

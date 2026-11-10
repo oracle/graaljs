@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.cast;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -65,6 +66,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 /**
  * This implements the abstract operation ToNumber.
  */
+@OperationProxy.Proxyable
 @GenerateUncached
 public abstract class JSToNumberNode extends JavaScriptBaseNode {
 

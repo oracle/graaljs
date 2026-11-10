@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -80,6 +81,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * @see JSTypeofIdenticalNode
  */
 @SuppressWarnings("unused")
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "typeof")
 @ImportStatic({JSRuntime.class, JSConfig.class})
 public abstract class TypeOfNode extends JSUnaryNode {

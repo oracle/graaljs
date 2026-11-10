@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -59,6 +61,7 @@ import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSOverloadedOperatorsObject;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "~")
 public abstract class JSComplementNode extends JSUnaryNode {
 
@@ -82,6 +85,7 @@ public abstract class JSComplementNode extends JSUnaryNode {
     public abstract Object execute(Object value);
 
     @Specialization
+    @ForceQuickening
     public static int doInteger(int a) {
         return ~a;
     }

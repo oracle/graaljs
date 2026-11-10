@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.nodes.binary;
 
 import java.util.Set;
+
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -62,6 +64,7 @@ import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSProxyObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "in")
 public abstract class InNode extends JSBinaryNode {
 

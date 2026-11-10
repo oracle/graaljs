@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -68,6 +70,7 @@ import com.oracle.truffle.js.runtime.Strings;
 /**
  * 11.7.3 The Unsigned Right Shift Operator (>>>).
  */
+@OperationProxy.Proxyable
 @NodeInfo(shortName = ">>>")
 public abstract class JSUnsignedRightShiftNode extends JSBinaryNode {
 
@@ -100,16 +103,19 @@ public abstract class JSUnsignedRightShiftNode extends JSBinaryNode {
     }
 
     @Specialization(guards = {"rvalZero(b)", "a >= 0"})
+    @ForceQuickening("Integer")
     public static int doIntegerFast(int a, @SuppressWarnings("unused") int b) {
         return a;
     }
 
     @Specialization(guards = "a >= 0")
+    @ForceQuickening("Integer")
     public static int doInteger(int a, int b) {
         return a >>> b;
     }
 
     @Specialization(guards = "!rvalZero(b)")
+    @ForceQuickening("Integer")
     public static int doIntegerNegative(int a, int b) {
         return a >>> b;
     }

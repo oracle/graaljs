@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.cast;
 import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -63,6 +64,7 @@ import com.oracle.truffle.js.runtime.JSRuntime;
  * Modified version of {@link JSToObjectNode} that throws if the legacy {@code with} statement is
  * used with a host object. For Nashorn compatibility.
  */
+@OperationProxy.Proxyable
 @ImportStatic(JSConfig.class)
 public abstract class WithStatementToObjectNode extends JSUnaryNode {
 

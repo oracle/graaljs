@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
+
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -51,6 +53,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
+@OperationProxy.Proxyable
 @ImportStatic({JSConfig.class})
 public abstract class IsNullNode extends IsIdenticalBaseNode {
 
