@@ -2303,7 +2303,10 @@ public final class GraalJSAccess {
         ByteBuffer snapshot = null;
         if (extraArgument == null) {
             extensions = exts;
-            if (USE_SNAPSHOTS && !auxEngineCacheMode && UnboundScript.isCoreModule(sourceName)) {
+            // Node supplies host-defined options for vm.compileFunction, but not for builtin sources.
+            // A user-supplied filename can also start with "node:", so the name alone must not select
+            // a core module snapshot, regardless of whether this is the main realm or a child realm.
+            if (USE_SNAPSHOTS && !auxEngineCacheMode && hostDefinedOptions == null && UnboundScript.isCoreModule(sourceName)) {
                 assert exts.length == 0;
                 snapshot = getCoreModuleBinarySnapshot(sourceName, jsContext.getLanguageOptions().bytecodeInterpreter());
             }
