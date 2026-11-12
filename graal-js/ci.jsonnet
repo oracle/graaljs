@@ -157,6 +157,7 @@ local ci = import '../ci.jsonnet';
     graalJs + gateTags('directbytebuffer')                                                   + tier3      + {name: 'directbytebuffer'},
     graalJs + gateTags('cloneuninitialized')                                                 + tier3      + {name: 'cloneuninitialized'},
     graalJs + gateTags('lazytranslation')                                                    + tier3      + {name: 'lazytranslation'},
+    graalJs + gateTags('bci')                                                                + tier3      + {name: 'bci'},
     graalJs + gateTags('shareengine')                                                        + tier3      + {name: 'shareengine'},
     graalJs + gateTags('latestversion')                                                      + tier3      + {name: 'latestversion'},
     graalJs + gateTags('instrument')                                                         + tier2      + {name: 'instrument'},
