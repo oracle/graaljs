@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -45,6 +45,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -52,6 +53,7 @@ import java.util.List;
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.PolyglotException.StackFrame;
+import org.graalvm.polyglot.SandboxPolicy;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
@@ -93,7 +95,12 @@ public class SourceURLTest {
 
     @Test
     public void testSourceURLInternal() {
-        try (Context context = JSTest.newContextBuilder().build()) {
+        checkSourceURLInternal(SandboxPolicy.TRUSTED);
+    }
+
+    public static void checkSourceURLInternal(SandboxPolicy policy) {
+        boolean internal = policy == SandboxPolicy.TRUSTED;
+        try (Context context = Context.newBuilder(JavaScriptLanguage.ID).sandbox(policy).out(OutputStream.nullOutputStream()).err(OutputStream.nullOutputStream()).build()) {
             context.eval(Source.newBuilder(JavaScriptLanguage.ID, "" +
                             "function dumpStack() { return new Error().stack; }\n" +
                             "function throwError() { throw new Error(); }",
@@ -102,13 +109,13 @@ public class SourceURLTest {
             Value result;
             result = context.eval(Source.newBuilder(JavaScriptLanguage.ID, "dumpStack(); //# sourceURL=internal:testsource.js", "test1.js").buildLiteral());
             assertTrue(result.isString());
-            assertFalse(result.asString(), result.asString().contains("testsource.js"));
+            assertEquals(result.asString(), !internal, result.asString().contains("internal:testsource.js"));
             assertFalse(result.asString(), result.asString().contains("test1.js"));
             assertTrue(result.asString(), result.asString().contains("common.js"));
 
             result = context.eval(Source.newBuilder(JavaScriptLanguage.ID, "eval('dumpStack(); //# sourceURL=internal:evalsource.js');", "test2.js").buildLiteral());
             assertTrue(result.isString());
-            assertFalse(result.asString(), result.asString().contains("evalsource.js"));
+            assertEquals(result.asString(), !internal, result.asString().contains("internal:evalsource.js"));
             assertTrue(result.asString(), result.asString().contains("test2.js"));
             assertTrue(result.asString(), result.asString().contains("common.js"));
 
@@ -117,12 +124,12 @@ public class SourceURLTest {
                 fail();
             } catch (PolyglotException e) {
                 assertTrue(e.isGuestException());
-                verifyGuestFrames(e, Arrays.asList("common.js"));
+                verifyGuestFrames(e, internal ? List.of("common.js") : List.of("common.js", "internal:testsource.js"));
             }
         }
     }
 
-    private static void verifyGuestFrames(PolyglotException e, List<String> expectedNames) {
+    public static void verifyGuestFrames(PolyglotException e, List<String> expectedNames) {
         List<PolyglotException.StackFrame> stack = new ArrayList<>();
         for (StackFrame stackFrame : e.getPolyglotStackTrace()) {
             if (stackFrame.isGuestFrame()) {

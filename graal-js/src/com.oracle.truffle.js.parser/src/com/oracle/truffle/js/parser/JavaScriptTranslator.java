@@ -42,6 +42,8 @@ package com.oracle.truffle.js.parser;
 
 import java.util.List;
 
+import org.graalvm.polyglot.SandboxPolicy;
+
 import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.js.parser.ir.LexicalContext;
 import com.oracle.js.parser.ir.Scope;
@@ -53,6 +55,7 @@ import com.oracle.truffle.js.nodes.function.JSFunctionExpressionNode;
 import com.oracle.truffle.js.parser.env.Environment;
 import com.oracle.truffle.js.parser.env.EvalEnvironment;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSLanguageOptions;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
@@ -101,13 +104,14 @@ public final class JavaScriptTranslator {
         Scope parentScope = directEval == null ? null : directEval.scope;
         FunctionNode parserFunctionNode = GraalJSParserHelper.parseScript(context, source, context.getParserOptions().withStrict(isParentStrict), isEval, evalInFunction, parentScope, prologue,
                         epilogue, argumentNames);
-        Source src = applyExplicitSourceURL(source, parserFunctionNode);
+        JSLanguageOptions languageOptions = context.getLanguageOptions();
+        Source src = applyExplicitSourceURL(source, parserFunctionNode, languageOptions);
         LexicalContext lc = new LexicalContext();
         if (directEval != null && directEval.enclosingClass != null) {
             lc.push(directEval.enclosingClass);
         }
         ScriptOrModule script = activeScriptOrModule != null ? activeScriptOrModule : factory.createScript(context, source);
-        boolean sourceWideBytecode = context.getLanguageOptions().bytecodeInterpreter() && !isInline;
+        boolean sourceWideBytecode = languageOptions.bytecodeInterpreter() && !isInline;
         if (sourceWideBytecode) {
             return BytecodeSourceUnit.createScript(factory, context, source, src, isParentStrict, isEval, evalInFunction, directEval, prologue, epilogue,
                             argumentNames, script, parserFunctionNode);
@@ -116,10 +120,11 @@ public final class JavaScriptTranslator {
         return translateScript(translator, parserFunctionNode);
     }
 
-    private static Source applyExplicitSourceURL(Source source, FunctionNode parserFunctionNode) {
+    private static Source applyExplicitSourceURL(Source source, FunctionNode parserFunctionNode, JSLanguageOptions languageOptions) {
         String explicitURL = parserFunctionNode.getSource().getExplicitURL();
         if (explicitURL != null) {
-            boolean internal = source.isInternal() || explicitURL.startsWith(JavaScriptLanguage.INTERNAL_SOURCE_URL_PREFIX);
+            boolean internal = source.isInternal() || (explicitURL.startsWith(JavaScriptLanguage.INTERNAL_SOURCE_URL_PREFIX) &&
+                            languageOptions.sandboxPolicy() == SandboxPolicy.TRUSTED);
             if (!(explicitURL.equals(source.getName()) && internal == source.isInternal())) {
                 return Source.newBuilder(source).name(explicitURL).internal(internal).build();
             }
