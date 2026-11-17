@@ -211,6 +211,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryGrowCallba
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryNotifyCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryWaitCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
+import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyStringLengthCheckCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTable;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTag;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTagObject;
@@ -1044,6 +1045,7 @@ public class JSRealm {
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_grow_callback"), new JSWebAssemblyMemoryGrowCallback(this));
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_notify_callback"), new JSWebAssemblyMemoryNotifyCallback(this, context));
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_wait_callback"), new JSWebAssemblyMemoryWaitCallback(this, context));
+                settersInterop.execute(wasmInterop.readMember(wasmObject, "js_string_set_length_check_callback"), new JSWebAssemblyStringLengthCheckCallback());
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             }

@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.runtime.builtins.wasm;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.object.HiddenKey;
@@ -77,6 +79,16 @@ public final class JSWebAssembly {
     public static Object getExportedFunction(JSDynamicObject function) {
         assert isExportedFunction(function);
         return JSObjectUtil.getHiddenProperty(function, JSWebAssembly.FUNCTION_ADDRESS);
+    }
+
+    /** Wraps a JS value with JSTag so it can be caught inside Wasm as well as by JS callers. */
+    @TruffleBoundary
+    public static AbstractTruffleException createJSException(JSRealm realm, Object value) {
+        try {
+            return (AbstractTruffleException) InteropLibrary.getUncached().execute(realm.getWASMExnAlloc(), realm.getJSTagAddr(), value);
+        } catch (InteropException ex) {
+            throw CompilerDirectives.shouldNotReachHere(ex);
+        }
     }
 
     public static Object getEmbedderData(JSRealm realm, Object wasmEntity) {
