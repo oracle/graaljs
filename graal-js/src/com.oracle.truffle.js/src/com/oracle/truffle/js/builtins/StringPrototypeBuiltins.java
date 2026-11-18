@@ -2565,9 +2565,21 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             this.initCollatorNode = InitializeCollatorNode.createInitalizeCollatorNode(context);
         }
 
-        private JSCollatorObject createCollator(Object locales, Object options) {
-            JSCollatorObject collatorObj = JSCollator.create(getContext(), getRealm());
+        private JSCollatorObject getOrCreateCollator(Object locales, Object options) {
+            // Only skip argument processing when it cannot invoke user code.
+            boolean cacheable = locales == Undefined.instance && options == Undefined.instance;
+            JSRealm realm = getRealm();
+            if (cacheable) {
+                JSCollatorObject cached = realm.getCachedDefaultCollator();
+                if (cached != null) {
+                    return cached;
+                }
+            }
+            JSCollatorObject collatorObj = JSCollator.create(getContext(), realm);
             initCollatorNode.executeInit(collatorObj, locales, options);
+            if (cacheable) {
+                realm.setCachedDefaultCollator(collatorObj);
+            }
             return collatorObj;
         }
 
@@ -2577,7 +2589,7 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             TruffleString thatStr = toString2Node.executeString(thatObj);
-            JSCollatorObject collator = createCollator(locales, options);
+            JSCollatorObject collator = getOrCreateCollator(locales, options);
             return JSCollator.compare(collator, Strings.toJavaString(thisStr), Strings.toJavaString(thatStr));
         }
     }

@@ -183,6 +183,7 @@ import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContext;
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextSnapshot;
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextVariable;
 import com.oracle.truffle.js.runtime.builtins.intl.JSCollator;
+import com.oracle.truffle.js.runtime.builtins.intl.JSCollatorObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormatObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDisplayNames;
@@ -573,6 +574,9 @@ public class JSRealm {
     private DateFormat jsShortTimeFormat;
     private DateFormat jsShortTimeLocalFormat;
     private DateFormat jsDateToStringFormat;
+
+    /** String.prototype.localeCompare collator with undefined locales and options. */
+    private JSCollatorObject cachedDefaultCollator;
 
     public enum DateTimeFormatCacheType {
         DATE,
@@ -2887,6 +2891,7 @@ public class JSRealm {
         if (localTimeZoneId != null) {
             localTimeZoneId = getTimeZoneFromEnv();
         }
+        cachedDefaultCollator = null;
         dateTimeFormatCache = null;
         initTimeOffsetAndRandom();
 
@@ -3505,6 +3510,14 @@ public class JSRealm {
 
     public JSDynamicObject getForeignIteratorPrototype() {
         return foreignIteratorPrototype;
+    }
+
+    public JSCollatorObject getCachedDefaultCollator() {
+        return cachedDefaultCollator;
+    }
+
+    public void setCachedDefaultCollator(JSCollatorObject collator) {
+        cachedDefaultCollator = collator;
     }
 
     public JSDateTimeFormatObject getCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, TruffleString.EqualNode equalsNode) {
