@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.access;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
@@ -75,15 +76,32 @@ public abstract class PrivateFieldAddNode extends JavaScriptBaseNode {
      */
     public abstract void execute(Object target, Object key, Object value);
 
-    @Specialization
+    @Specialization(guards = "isUndefined(value)")
+    void doUndefinedFieldAdd(JSObject target, HiddenKey key, Object value,
+                    @Cached DynamicObject.PutConstantNode putField,
+                    @Cached DynamicObject.ContainsKeyNode containsField,
+                    @Cached @Shared IsExtensibleNode isExtensible) {
+        checkExtensible(target, isExtensible);
+        if (containsField.execute(target, key)) {
+            duplicate(key);
+        }
+        // Defer choosing instance storage until the first non-undefined assignment.
+        putField.executeWithFlags(target, key, value, JSAttributes.getDefaultNotEnumerable());
+    }
+
+    @Specialization(guards = "!isUndefined(value)")
     void doFieldAdd(JSObject target, HiddenKey key, Object value,
                     @Cached DynamicObject.PutNode putField,
-                    @Cached IsExtensibleNode isExtensible) {
-        if (getJSContext().getEcmaScriptVersion() == JSConfig.StagingECMAScriptVersion && !isExtensible.executeBoolean(target)) {
-            throw Errors.createTypeError("Cannot define a private field on a non-extensible object", this);
-        }
+                    @Cached @Shared IsExtensibleNode isExtensible) {
+        checkExtensible(target, isExtensible);
         if (!putField.executeWithFlagsIfAbsent(target, key, value, JSAttributes.getDefaultNotEnumerable())) {
             duplicate(key);
+        }
+    }
+
+    private void checkExtensible(JSObject target, IsExtensibleNode isExtensible) {
+        if (getJSContext().getEcmaScriptVersion() == JSConfig.StagingECMAScriptVersion && !isExtensible.executeBoolean(target)) {
+            throw Errors.createTypeError("Cannot define a private field on a non-extensible object", this);
         }
     }
 
