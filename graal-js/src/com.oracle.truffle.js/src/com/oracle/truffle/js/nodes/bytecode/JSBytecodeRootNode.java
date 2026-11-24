@@ -91,7 +91,6 @@ import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.HeapIsolationException;
 import com.oracle.truffle.api.interop.InteropLibrary;
-import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
@@ -666,7 +665,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     public static final class DirectEvalCall {
         @Specialization
         @InliningCutoff
-        public static Object perform(VirtualFrame frame, Object currEnv, Object evalFunction, Object receiver, Object thisObj, Object[] args, Object blockScopeFrame,
+        public static Object perform(VirtualFrame frame, Object currEnv, Object evalFunction, Object receiver, Object thisObj, Object blockScopeFrame, @Variadic Object[] args,
                         @Bind BytecodeNode bytecode,
                         @Bind("$bytecodeIndex") int bci,
                         @Bind Node node,
@@ -680,6 +679,7 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
                         @Cached InlinedConditionProfile foreignProfile,
                         @Cached InlinedConditionProfile foreignStringProfile,
                         @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop) {
+            checkSpreadArgumentCount(args, context);
             if (redirectProfile.profile(node, evalFunction != realm.getEvalFunctionObject())) {
                 return redirectCall.executeCall(JSArguments.create(receiver, evalFunction, args));
             }
@@ -830,68 +830,39 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     }
 
     @Operation
-    public static final class FlattenArrayLiteral {
+    public static final class SpreadArrayLiteral {
         @Specialization
         public static Object doIt(@Variadic Object[] elements,
                         @Bind JSContext context,
                         @Bind JSRealm realm,
                         @Bind Node node,
-                        @Cached InlinedBranchProfile growProfile,
-                        @Cached InlinedConditionProfile spreadProfile,
-                        @Cached InlinedConditionProfile arrayProfile,
-                        @Cached InlinedConditionProfile nonEmptyProfile,
                         @Cached InlinedConditionProfile holeProfile,
-                        @Cached InlinedConditionProfile leadingHoleProfile,
-                        @Cached InlinedConditionProfile noHolesProfile,
-                        @Cached InlinedExactClassProfile arrayTypeProfile) {
-            SimpleArrayList<Object> flattened = SimpleArrayList.create((long) elements.length + JSConfig.SpreadArgumentPlaceholderCount);
+                        @Cached InlinedConditionProfile emptyProfile,
+                        @Cached InlinedConditionProfile noHolesProfile) {
             int holeCount = 0;
             int holesBeforeLastNonEmpty = 0;
             int arrayOffset = 0;
             int lastNonEmptyPlusOne = 0;
-            for (Object element : elements) {
-                if (spreadProfile.profile(node, element instanceof SpreadArrayValue)) {
-                    SpreadArrayValue spreadArray = (SpreadArrayValue) element;
-                    int count = 0;
-                    if (arrayProfile.profile(node, spreadArray.values instanceof JSArrayObject)) {
-                        JSArrayObject arrayObject = (JSArrayObject) spreadArray.values;
-                        ScriptArray array = arrayTypeProfile.profile(node, JSObject.getArray(arrayObject));
-                        long length = array.length(arrayObject);
-                        for (long i = 0; i < length; i++) {
-                            flattened.add(array.getElement(arrayObject, i), node, growProfile);
-                            count++;
-                        }
-                    } else if (spreadArray.values instanceof Object[] values) {
-                        for (Object value : values) {
-                            flattened.add(value, node, growProfile);
-                        }
-                        count = values.length;
-                    } else {
-                        throw Errors.shouldNotReachHereUnexpectedValue(spreadArray.values);
-                    }
-                    if (nonEmptyProfile.profile(node, count != 0)) {
-                        lastNonEmptyPlusOne = flattened.size();
-                        holesBeforeLastNonEmpty = holeCount;
-                    }
-                } else if (holeProfile.profile(node, element == null)) {
-                    flattened.add(null, node, growProfile);
+            for (int i = 0; i < elements.length; i++) {
+                if (holeProfile.profile(node, elements[i] == null)) {
                     holeCount++;
-                    if (leadingHoleProfile.profile(node, lastNonEmptyPlusOne == 0)) {
+                    if (lastNonEmptyPlusOne == 0) {
                         arrayOffset++;
                     }
                 } else {
-                    flattened.add(element, node, growProfile);
-                    lastNonEmptyPlusOne = flattened.size();
+                    lastNonEmptyPlusOne = i + 1;
                     holesBeforeLastNonEmpty = holeCount;
                 }
             }
-            Object[] objectArray = flattened.toArray();
+            if (emptyProfile.profile(node, lastNonEmptyPlusOne == 0)) {
+                return JSArray.createConstantEmptyArray(context, realm, elements.length);
+            }
             if (noHolesProfile.profile(node, holeCount == 0)) {
-                return JSArray.createZeroBasedObjectArray(context, realm, objectArray);
+                return JSArray.createZeroBasedObjectArray(context, realm, elements);
             } else {
                 int usedLength = lastNonEmptyPlusOne - arrayOffset;
                 int holesInUsedLength = holesBeforeLastNonEmpty - arrayOffset;
-                return JSArray.createZeroBasedHolesObjectArray(context, realm, objectArray, usedLength, arrayOffset, holesInUsedLength);
+                return JSArray.createZeroBasedHolesObjectArray(context, realm, elements, usedLength, arrayOffset, holesInUsedLength);
             }
         }
     }
@@ -1953,61 +1924,34 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         }
     }
 
-    record SpreadArgumentValue(Object values) implements TruffleObject {
-    }
-
-    record SpreadArrayValue(Object values) implements TruffleObject {
-    }
-
     @Operation
-    public static final class SpreadArgument {
+    @Variadic
+    public static final class Spread {
         @Specialization
-        public static SpreadArgumentValue doIt(Object values) {
-            return new SpreadArgumentValue(values);
-        }
-    }
-
-    @Operation
-    public static final class SpreadArray {
-        @Specialization
-        public static SpreadArrayValue doIt(Object values) {
-            return new SpreadArrayValue(values);
-        }
-    }
-
-    @Operation
-    public static final class FlattenFunctionArguments {
-        @Specialization
-        public static Object[] doIt(@Variadic Object[] args,
-                        @Bind JSContext context) {
-            SimpleArrayList<Object> argList = SimpleArrayList.create((long) args.length + JSConfig.SpreadArgumentPlaceholderCount);
-            for (Object arg : args) {
-                if (arg instanceof SpreadArgumentValue spreadArgument) {
-                    if (spreadArgument.values instanceof JSArrayObject arrayObject) {
-                        ScriptArray array = JSObject.getArray(arrayObject);
-                        long length = array.length(arrayObject);
-                        for (long i = 0; i < length; i++) {
-                            addFunctionArgument(argList, array.getElement(arrayObject, i), context);
-                        }
-                    } else if (spreadArgument.values instanceof Object[] values) {
-                        for (Object value : values) {
-                            addFunctionArgument(argList, value, context);
-                        }
-                    } else {
-                        throw Errors.shouldNotReachHereUnexpectedValue(spreadArgument.values);
-                    }
-                } else {
-                    addFunctionArgument(argList, arg, context);
-                }
+        public static Object[] doArray(JSArrayObject arrayObject,
+                        @Bind Node node,
+                        @Cached InlinedExactClassProfile arrayTypeProfile) {
+            ScriptArray array = arrayTypeProfile.profile(node, JSObject.getArray(arrayObject));
+            Object[] values = new Object[array.lengthInt(arrayObject)];
+            for (int i = 0; i < values.length; i++) {
+                values[i] = array.getElement(arrayObject, i);
             }
-            return argList.toArray();
+            return values;
         }
+    }
 
-        private static void addFunctionArgument(SimpleArrayList<Object> arguments, Object value, JSContext context) {
-            if (arguments.size() >= context.getFunctionArgumentsLimit()) {
-                throw Errors.createRangeError("spread function argument count exceeds limit");
-            }
-            arguments.addUncached(value);
+    private static void checkSpreadArgumentCount(Object[] args, JSContext context) {
+        if (args.length > context.getFunctionArgumentsLimit()) {
+            throw Errors.createRangeError("spread function argument count exceeds limit");
+        }
+    }
+
+    @Operation
+    public static final class CheckedSpreadArguments {
+        @Specialization
+        public static Object[] perform(@Variadic Object[] args, @Bind JSContext context) {
+            checkSpreadArgumentCount(args, context);
+            return args;
         }
     }
 

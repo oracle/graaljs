@@ -2681,15 +2681,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 return enterNewNode(unaryNode);
             case DELETE:
                 return enterDelete(unaryNode);
-            case SPREAD_ARGUMENT: {
+            case SPREAD_ARGUMENT:
+            case SPREAD_ARRAY: {
                 ParseResult.Expr argument = transform(unaryNode.getExpression());
                 ParseResult.Expr getIterator = factory.createGetIterator(argument);
-                return tagExpression(factory.createSpreadArgument(getIterator), unaryNode);
-            }
-            case SPREAD_ARRAY: {
-                ParseResult.Expr array = transform(unaryNode.getExpression());
-                ParseResult.Expr getIterator = factory.createGetIterator(array);
-                return tagExpression(factory.createSpreadArray(getIterator), unaryNode);
+                return tagExpression(factory.createSpread(getIterator), unaryNode);
             }
             case YIELD:
             case YIELD_STAR:

@@ -101,14 +101,7 @@ public final class BytecodeFactory {
     private BytecodeFactory() {
     }
 
-    record SpreadArgumentExpr(ParseResult.Expr delegate) implements ParseResult.Expr {
-        @Override
-        public void accept(JSBytecodeRootNodeGen.Builder b) {
-            delegate.accept(b);
-        }
-    }
-
-    record SpreadArrayExpr(ParseResult.Expr delegate) implements ParseResult.Expr {
+    record SpreadExpr(ParseResult.Expr delegate) implements ParseResult.Expr {
         @Override
         public void accept(JSBytecodeRootNodeGen.Builder b) {
             delegate.accept(b);
@@ -1283,12 +1276,12 @@ public final class BytecodeFactory {
             function.accept(b);
             receiver.accept(b);
             thisNode.accept(b);
-            createFunctionArgumentsArray(arguments).accept(b);
             if (blockScopeSlot == null) {
                 loadJavaNull().accept(b);
             } else {
                 b.emitLoadLocal(blockScopeSlot.getBytecodeLocal());
             }
+            emitVariadicOperands(arguments, b);
             b.endDirectEvalCall();
         };
     }
@@ -1354,17 +1347,28 @@ public final class BytecodeFactory {
 
     public ParseResult.Expr createFunctionArgumentsArray(ParseResult.Expr[] arguments) {
         return b -> {
-            b.beginFlattenFunctionArguments();
-            for (ParseResult.Expr arg : arguments) {
-                arg.accept(b);
-            }
-            b.endFlattenFunctionArguments();
+            b.beginCheckedSpreadArguments();
+            emitVariadicOperands(arguments, b);
+            b.endCheckedSpreadArguments();
         };
+    }
+
+    private static void emitVariadicOperands(ParseResult.Expr[] operands, JSBytecodeRootNodeGen.Builder b) {
+        for (ParseResult.Expr operand : operands) {
+            // Keep the variadic return immediately inside its consumer, outside source/tag wrappers.
+            if (operand.stripTags() instanceof SpreadExpr) {
+                b.beginSpread();
+                operand.accept(b);
+                b.endSpread();
+            } else {
+                operand.accept(b);
+            }
+        }
     }
 
     static boolean hasSpreadArgument(ParseResult.Expr[] arguments) {
         for (ParseResult.Expr arg : arguments) {
-            if (arg.stripTags() instanceof SpreadArgumentExpr) {
+            if (arg.stripTags() instanceof SpreadExpr) {
                 return true;
             }
         }
@@ -1865,11 +1869,9 @@ public final class BytecodeFactory {
 
     public ParseResult.Expr createArrayLiteralWithSpread(ParseResult.Expr[] elements) {
         return b -> {
-            b.beginFlattenArrayLiteral();
-            for (ParseResult.Expr element : elements) {
-                element.accept(b);
-            }
-            b.endFlattenArrayLiteral();
+            b.beginSpreadArrayLiteral();
+            emitVariadicOperands(elements, b);
+            b.endSpreadArrayLiteral();
         };
     }
 
@@ -1896,20 +1898,8 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createSpreadArgument(ParseResult.Expr getIterator) {
-        return new SpreadArgumentExpr(b -> {
-            b.beginSpreadArgument();
-            createIteratorToArray(getIterator).accept(b);
-            b.endSpreadArgument();
-        });
-    }
-
-    public ParseResult.Expr createSpreadArray(ParseResult.Expr getIterator) {
-        return new SpreadArrayExpr(b -> {
-            b.beginSpreadArray();
-            createIteratorToArray(getIterator).accept(b);
-            b.endSpreadArray();
-        });
+    public ParseResult.Expr createSpread(ParseResult.Expr getIterator) {
+        return new SpreadExpr(createIteratorToArray(getIterator));
     }
 
     public ParseResult.Void createReturn(ParseResult.Expr expression) {
