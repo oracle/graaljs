@@ -40,7 +40,13 @@
  */
 package com.oracle.truffle.js.test.instrumentation.sourcesections;
 
+import static org.junit.Assert.assertEquals;
+
+import java.util.List;
+
 import org.junit.Test;
+
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class ExpressionTest extends SourceSectionInstrumentationTest {
 
@@ -56,6 +62,14 @@ public class ExpressionTest extends SourceSectionInstrumentationTest {
                         "b",
                         "a + b",
         });
+    }
+
+    @Test
+    public void commaAndVoidExpressionResults() {
+        context.eval("js", "var a = 1, b = 2, c = 3;");
+        List<Object> results = evalExpressions("(void a, b), void c;");
+        assertSourceSections(new String[]{"a", "void a", "b", "(void a, b)", "c", "void c", "(void a, b), void c"});
+        assertEquals(List.of(1, Undefined.instance, 2, 2, 3, Undefined.instance, Undefined.instance), results);
     }
 
     @Test

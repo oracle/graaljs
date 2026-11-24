@@ -141,11 +141,7 @@ public final class BytecodeFactory {
                     b.endTypeof();
                 };
             case VOID:
-                return b -> {
-                    b.beginVoid();
-                    operand.accept(b);
-                    b.endVoid();
-                };
+                return createDual(operand, createConstantUndefined());
             default:
                 throw new IllegalArgumentException();
         }
@@ -206,14 +202,12 @@ public final class BytecodeFactory {
     }
 
     public ParseResult.Expr createDual(ParseResult.Expr left, ParseResult.Expr right) {
-        if (left.isUndefined()) {
-            return right;
-        }
-        return (b) -> {
-            b.beginComma();
+        return b -> {
+            b.beginBlock();
+            // Let the block discard the value after expression tags have observed it.
             left.accept(b);
             right.accept(b);
-            b.endComma();
+            b.endBlock();
         };
     }
 

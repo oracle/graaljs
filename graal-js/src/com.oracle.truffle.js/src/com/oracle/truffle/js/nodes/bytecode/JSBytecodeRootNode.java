@@ -716,22 +716,6 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     }
 
     @Operation
-    public static final class Void {
-        @Specialization
-        public static Object doObject(Object value) {
-            return Undefined.instance;
-        }
-    }
-
-    @Operation
-    public static final class Comma {
-        @Specialization
-        public static Object doObject(Object a, Object b) {
-            return b;
-        }
-    }
-
-    @Operation
     @ConstantOperand(type = int.class, name = "capacity")
     public static final class EmptyArrayLiteral {
         @Specialization

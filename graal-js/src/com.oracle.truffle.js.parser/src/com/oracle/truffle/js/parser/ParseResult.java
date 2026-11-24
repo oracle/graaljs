@@ -112,31 +112,6 @@ public interface ParseResult {
             return new ThenExpr(before, after);
         }
 
-        default ParseResult.Expr comma(ParseResult.Expr after) {
-            Objects.requireNonNull(after);
-            if (this == undefined()) {
-                return after;
-            }
-            Expr before = this instanceof DiscardExpr discard ? discard.expr : this;
-            return new Expr() {
-                @Override
-                public void accept(JSBytecodeRootNodeGen.Builder b) {
-                    b.beginBlock();
-                    before.accept(b);
-                    after.accept(b);
-                    b.endBlock();
-                }
-
-                @Override
-                public void accept(JSBytecodeRootNodeGen.Builder b, BytecodeLabel shortCircuitLabel) {
-                    b.beginBlock();
-                    before.accept(b);
-                    after.accept(b, shortCircuitLabel);
-                    b.endBlock();
-                }
-            };
-        }
-
         @Override
         default void acceptVoid(JSBytecodeRootNodeGen.Builder b) {
             accept(b);

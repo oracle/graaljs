@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,9 +44,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Timer;
 import java.util.TimerTask;
-import java.util.stream.Collectors;
 
 import org.graalvm.polyglot.PolyglotException;
 import org.junit.After;
@@ -58,21 +58,23 @@ import com.oracle.truffle.api.instrumentation.ExecutionEventListener;
 import com.oracle.truffle.api.instrumentation.SourceSectionFilter;
 import com.oracle.truffle.api.instrumentation.StandardTags.ExpressionTag;
 import com.oracle.truffle.api.instrumentation.StandardTags.StatementTag;
+import com.oracle.truffle.api.source.SourceSection;
+import com.oracle.truffle.js.runtime.Boundaries;
 import com.oracle.truffle.js.test.instrumentation.FineGrainedAccessTest;
 import com.oracle.truffle.js.test.instrumentation.TestUtil;
 import com.oracle.truffle.js.test.instrumentation.TestingExecutionInstrument;
 
 public class SourceSectionInstrumentationTest extends FineGrainedAccessTest {
 
-    private ArrayList<CharSequence> sources = new ArrayList<>();
+    private final List<SourceSection> sections = new ArrayList<>();
 
     private void initStatementInstrument(int maxEvents) {
         SourceSectionFilter stmFilter = SourceSectionFilter.newBuilder().tagIs(StatementTag.class).includeInternal(false).build();
         instrumenter.attachExecutionEventListener(stmFilter, new ExecutionEventListener() {
             @Override
             public void onEnter(EventContext cx, VirtualFrame frame) {
-                if (sources.size() < maxEvents) {
-                    sources.add(cx.getInstrumentedSourceSection().getCharacters());
+                if (Boundaries.listSize(sections) < maxEvents) {
+                    Boundaries.listAdd(sections, cx.getInstrumentedSourceSection());
                 }
             }
 
@@ -109,7 +111,8 @@ public class SourceSectionInstrumentationTest extends FineGrainedAccessTest {
         }
     }
 
-    protected void evalExpressions(String src) {
+    protected List<Object> evalExpressions(String src) {
+        List<Object> results = new ArrayList<>();
         SourceSectionFilter expFilter = SourceSectionFilter.newBuilder().tagIs(ExpressionTag.class).includeInternal(false).build();
         instrumenter.attachExecutionEventListener(expFilter, new ExecutionEventListener() {
             @Override
@@ -118,7 +121,8 @@ public class SourceSectionInstrumentationTest extends FineGrainedAccessTest {
 
             @Override
             public void onReturnValue(EventContext cx, VirtualFrame frame, Object result) {
-                sources.add(cx.getInstrumentedSourceSection().getCharacters());
+                Boundaries.listAdd(sections, cx.getInstrumentedSourceSection());
+                Boundaries.listAdd(results, result);
             }
 
             @Override
@@ -126,22 +130,20 @@ public class SourceSectionInstrumentationTest extends FineGrainedAccessTest {
             }
         });
         context.eval("js", src);
+        return results;
     }
 
     public final void assertSourceSections(String[] expected) {
-        int i = 0;
-        assertEquals(sources.stream().collect(Collectors.joining("\n")), expected.length, sources.size());
-        for (String s : expected) {
-            assertEquals(s, sources.get(i++));
-        }
+        List<String> actual = sections.stream().map(section -> section.getCharacters().toString()).toList();
+        assertEquals(List.of(expected), actual);
     }
 
     @After
     @Override
     public void disposeAgent() {
-        assertTrue(!sources.isEmpty());
+        assertTrue(!sections.isEmpty());
         context.leave();
-        sources.clear();
+        sections.clear();
     }
 
     @Override
@@ -152,7 +154,6 @@ public class SourceSectionInstrumentationTest extends FineGrainedAccessTest {
         instrument = context.getEngine().getInstruments().get(TestingExecutionInstrument.ID).lookup(TestingExecutionInstrument.class);
         instrumenter = instrument.getEnvironment().getInstrumenter();
 
-        sources = new ArrayList<>();
         context.enter();
     }
 
