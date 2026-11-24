@@ -102,11 +102,19 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         return strict;
     }
 
+    public final JSArgumentsObject executeWithArguments(Object[] callArguments) {
+        return strict ? createUnmapped(callArguments) : createMapped(callArguments);
+    }
+
     @Specialization(guards = "isStrict()")
     protected final JSArgumentsObject doUnmapped(VirtualFrame frame) {
-        Object[] arguments = getObjectArray(frame);
+        return createUnmapped(frame.getArguments());
+    }
+
+    private JSArgumentsObject createUnmapped(Object[] callArguments) {
+        Object[] arguments = JSArguments.extractUserArguments(callArguments, leadingArgCount);
         JSRealm realm = getRealm();
-        assert realm == JSFunction.getRealm(getFunctionObject(frame));
+        assert realm == JSFunction.getRealm(getFunctionObject(callArguments));
 
         JSObjectFactory factory = context.getStrictArgumentsFactory();
         JSArgumentsObject argumentsObject = JSArgumentsArray.createUnmapped(factory.getShape(realm), factory.getPrototype(realm), arguments);
@@ -124,8 +132,12 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
 
     @Specialization(guards = "!isStrict()")
     protected final JSArgumentsObject doMapped(VirtualFrame frame) {
-        Object[] arguments = getObjectArray(frame);
-        JSFunctionObject callee = getFunctionObject(frame);
+        return createMapped(frame.getArguments());
+    }
+
+    private JSArgumentsObject createMapped(Object[] callArguments) {
+        Object[] arguments = JSArguments.extractUserArguments(callArguments, leadingArgCount);
+        JSFunctionObject callee = getFunctionObject(callArguments);
         // non-strict functions may have unmapped (strict) arguments, but not the other way around.
         // (namely, if simpleParameterList is false, or if it is a built-in function)
         assert !JSFunction.isStrict(callee);
@@ -144,12 +156,8 @@ public abstract class ArgumentsObjectNode extends JavaScriptNode {
         return context.trackAllocation(argumentsObject);
     }
 
-    private static JSFunctionObject getFunctionObject(VirtualFrame frame) {
-        return (JSFunctionObject) JSArguments.getFunctionObject(frame.getArguments());
-    }
-
-    public Object[] getObjectArray(VirtualFrame frame) {
-        return JSArguments.extractUserArguments(frame.getArguments(), leadingArgCount);
+    private static JSFunctionObject getFunctionObject(Object[] callArguments) {
+        return (JSFunctionObject) JSArguments.getFunctionObject(callArguments);
     }
 
     static boolean isInitialized(Object argumentsArray) {

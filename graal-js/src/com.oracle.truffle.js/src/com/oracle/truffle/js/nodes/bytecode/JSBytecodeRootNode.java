@@ -1069,6 +1069,14 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     }
 
     @Operation
+    public static final class LoadCallArguments {
+        @Specialization
+        public static Object[] perform(VirtualFrame frame) {
+            return frame.getArguments();
+        }
+    }
+
+    @Operation
     public static final class LoadAllArguments {
         @Specialization
         public static Object[] perform(VirtualFrame frame) {
@@ -2017,13 +2025,13 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
     public static final class CallApplyArguments implements CallWithSource {
         @Specialization(guards = "applyFunction == realm.getApplyFunctionObject()")
         @InliningCutoff
-        public static Object doDirect(VirtualFrame frame, @SuppressWarnings("unused") LocalAccessor argumentsLocal,
+        public static Object doDirect(@SuppressWarnings("unused") LocalAccessor argumentsLocal,
                         @SuppressWarnings("unused") boolean unmappedArguments, int leadingArgumentCount, @SuppressWarnings("unused") int parameterCount,
                         int functionSourceIndex, int functionSourceLength,
-                        Object applyFunction, Object applyTarget, Object thisArgument, Object argumentsValue,
+                        Object applyFunction, Object applyTarget, Object thisArgument, Object argumentsValue, Object[] callArguments,
                         @Bind JSRealm realm,
                         @Cached("createCallWithSource($rootNode, functionSourceIndex, functionSourceLength)") JSFunctionCallNode callNode) {
-            Object arguments = argumentsValue == Undefined.instance ? JSArguments.extractUserArguments(frame.getArguments(), leadingArgumentCount) : argumentsValue;
+            Object arguments = argumentsValue == Undefined.instance ? JSArguments.extractUserArguments(callArguments, leadingArgumentCount) : argumentsValue;
             return invokeApply(callNode, applyFunction, applyTarget, thisArgument, arguments);
         }
 
@@ -2031,13 +2039,13 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @InliningCutoff
         public static Object doFallback(VirtualFrame frame, LocalAccessor argumentsLocal, boolean unmappedArguments, int leadingArgumentCount, int parameterCount,
                         int functionSourceIndex, int functionSourceLength,
-                        Object applyFunction, Object applyTarget, Object thisArgument, Object argumentsValue,
+                        Object applyFunction, Object applyTarget, Object thisArgument, Object argumentsValue, Object[] callArguments,
                         @Bind BytecodeNode bytecode,
                         @Cached("create($rootNode.getJSContext(), unmappedArguments, leadingArgumentCount, parameterCount)") ArgumentsObjectNode argumentsObjectNode,
                         @Cached("createCallWithSource($rootNode, functionSourceIndex, functionSourceLength)") JSFunctionCallNode callNode) {
             Object arguments = argumentsValue;
             if (arguments == Undefined.instance) {
-                arguments = argumentsObjectNode.execute(frame);
+                arguments = argumentsObjectNode.executeWithArguments(callArguments);
                 argumentsLocal.setObject(bytecode, frame, arguments);
             }
             return invokeApply(callNode, applyFunction, applyTarget, thisArgument, arguments);

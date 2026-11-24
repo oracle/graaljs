@@ -3079,7 +3079,8 @@ public final class BytecodeFactory {
     }
 
     public ParseResult.Expr createCallApplyArguments(ParseResult.Expr applyFunction, ParseResult.Expr applyTarget, ParseResult.Expr thisArgument,
-                    ParseResult.Expr argumentsExpression, JSFrameSlot argumentsSlot, boolean unmappedArguments, int leadingArgumentCount, int parameterCount, int functionSourceIndex,
+                    ParseResult.Expr argumentsExpression, JSFrameSlot argumentsSlot, JSFrameSlot callArgumentsSlot, boolean unmappedArguments, int leadingArgumentCount, int parameterCount,
+                    int functionSourceIndex,
                     int functionSourceLength) {
         return b -> {
             b.beginCallApplyArguments(argumentsSlot.getBytecodeLocal(), unmappedArguments, leadingArgumentCount, parameterCount, functionSourceIndex, functionSourceLength);
@@ -3087,6 +3088,7 @@ public final class BytecodeFactory {
             applyTarget.accept(b);
             thisArgument.accept(b);
             argumentsExpression.accept(b);
+            b.emitLoadLocal(callArgumentsSlot.getBytecodeLocal());
             b.endCallApplyArguments();
         };
     }

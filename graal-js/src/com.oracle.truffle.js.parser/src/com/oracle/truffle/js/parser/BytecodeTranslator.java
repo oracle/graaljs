@@ -169,6 +169,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private static final int TAG_ROOT = 1 << 4;
     private static final Class<?>[][] TAGS_BY_MASK = createTagsByMask();
 
+    private static final InternalSlotId APPLY_CALL_ARGUMENTS = new InternalSlotId("apply-call-arguments", 0);
+
     private static final boolean DumpBytecode = Boolean.getBoolean("truffle.js.dump");
 
     private Environment environment;
@@ -1272,7 +1274,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             init.add(prepareNewTarget());
         }
 
-        if (function.needsArguments() && !currentFunction.isDirectArgumentsAccess() && !currentFunction.isDirectEval()) {
+        if (currentFunction.isDirectArgumentsAccess()) {
+            // A bytecode OSR frame may append the parent frame to its arguments. Preserve the
+            // invocation array at entry for lazy arguments forwarding/materialization in the body.
+            JSFrameSlot slot = currentFunction.declareInternalSlot(APPLY_CALL_ARGUMENTS);
+            init.add(factory.emitStoreLocal(slot, b -> b.emitLoadCallArguments()));
+        } else if (function.needsArguments() && !currentFunction.isDirectEval()) {
             assert !function.isArrow() && !function.isClassFieldInitializer();
             init.add(prepareArguments(function));
         }
@@ -3203,11 +3210,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         boolean unmappedArguments = currentFunction().isStrictMode() || !currentFunction().hasSimpleParameterList();
         int leadingArgumentCount = currentFunction().getLeadingArgumentCount();
         int parameterCount = lc.getCurrentFunction().getNumOfParams();
+        JSFrameSlot callArgumentsSlot = currentFunction().declareInternalSlot(APPLY_CALL_ARGUMENTS);
         ScopedReference scopedReference = createScopedReference(reference, "(apply target)");
         return b -> {
             b.beginBlock();
             scopedReference.bind(b);
-            factory.createCallApplyArguments(scopedReference.read(), scopedReference.receiver(), thisArgument, argumentsExpression, argumentsSlot, unmappedArguments,
+            factory.createCallApplyArguments(scopedReference.read(), scopedReference.receiver(), thisArgument, argumentsExpression, argumentsSlot, callArgumentsSlot, unmappedArguments,
                             leadingArgumentCount, parameterCount, functionSourceIndex, functionSourceLength).accept(b);
             b.endBlock();
         };
