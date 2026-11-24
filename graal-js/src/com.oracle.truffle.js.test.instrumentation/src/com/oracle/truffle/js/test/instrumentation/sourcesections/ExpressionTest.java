@@ -73,6 +73,13 @@ public class ExpressionTest extends SourceSectionInstrumentationTest {
     }
 
     @Test
+    public void discardedLexicalGlobalAssignmentResult() {
+        List<Object> results = evalExpressions("let scale = 1; function update() { scale = 2; scale = 3; } update();");
+        assertSourceSections(new String[]{"1", "update", "2", "scale = 2", "3", "scale = 3", "update()"});
+        assertEquals(List.of(2, 2, 3, 3, Undefined.instance), results.subList(2, results.size()));
+    }
+
+    @Test
     public void typeofMissingIdentifier() {
         evalExpressions("typeof missing;");
         assertSourceSections(new String[]{"missing", "typeof missing"});

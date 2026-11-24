@@ -605,6 +605,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         record ApplyTagExpr(ParseResult.Expr result,
                         int tagMask,
                         int sourceIndex, int sourceLength) implements ParseResult.Expr, ApplyTag<ParseResult.Expr> {
+
+            private boolean hasExpressionTag() {
+                return (tagMask & TAG_EXPRESSION) != 0;
+            }
+
             @Override
             public void accept(JSBytecodeRootNodeGen.Builder b) {
                 begin(b);
@@ -614,6 +619,11 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
 
             @Override
             public Expr asUndefinedExpr() {
+                if (hasExpressionTag()) {
+                    // Keep the expression tag inside the discard so it reports the original value.
+                    // Later tags wrap the discard instead of merging with the expression tag.
+                    return ParseResult.Expr.super.asUndefinedExpr();
+                }
                 return new ApplyTagExpr(result.asUndefinedExpr(), tagMask, sourceIndex, sourceLength);
             }
 
@@ -627,7 +637,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             @Override
             public void acceptVoid(JSBytecodeRootNodeGen.Builder b) {
                 begin(b);
-                result.acceptVoid(b);
+                if (hasExpressionTag()) {
+                    // Expression listeners observe the result even if the parent discards it.
+                    result.accept(b);
+                } else {
+                    result.acceptVoid(b);
+                }
                 end(b);
             }
 
