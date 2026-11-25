@@ -349,16 +349,30 @@ public abstract class GraalJSException extends AbstractTruffleException {
         private static SourceSection getBytecodeTargetSourceSection(BytecodeFrame bytecodeFrame, RootNode rootNode) {
             int sourceIndex = -1;
             int sourceLength = 0;
+            TruffleString propertyKey = null;
             for (var argument : bytecodeFrame.getLocation().getInstruction().getArguments()) {
                 if (argument.getName().equals("functionSourceIndex")) {
                     sourceIndex = bytecodeArgumentAsInt(argument, sourceIndex);
                 } else if (argument.getName().equals("functionSourceLength")) {
                     sourceLength = bytecodeArgumentAsInt(argument, sourceLength);
+                } else if (argument.getName().equals("propertyKey") && argument.getKind() == Argument.Kind.CONSTANT && argument.asConstant() instanceof TruffleString key) {
+                    propertyKey = key;
                 }
             }
             SourceSection rootSourceSection = rootNode.getSourceSection();
             if (sourceIndex >= 0 && sourceLength > 0 && rootSourceSection != null) {
                 Source source = rootSourceSection.getSource();
+                if (propertyKey != null) {
+                    // For a named invoke, match the final .name at the known end of the callee.
+                    // Delimiters inside the receiver (e.g. obj["("].m) are irrelevant.
+                    String name = Strings.toJavaString(propertyKey);
+                    int dot = sourceIndex + sourceLength - name.length() - 1;
+                    CharSequence chars = source.getCharacters();
+                    if (dot > sourceIndex && chars.charAt(dot) == '.' && name.contentEquals(chars.subSequence(dot + 1, sourceIndex + sourceLength))) {
+                        // An optional member read reports the start of the call, as on the AST.
+                        return chars.charAt(dot - 1) == '?' ? null : source.createSection(sourceIndex, dot - sourceIndex);
+                    }
+                }
                 String code = source.createSection(sourceIndex, sourceLength).getCharacters().toString();
                 int targetLength = bytecodeCallSiteTargetLength(code);
                 if (targetLength == 0) {
