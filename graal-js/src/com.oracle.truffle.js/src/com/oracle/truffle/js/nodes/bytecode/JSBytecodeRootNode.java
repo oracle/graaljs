@@ -58,6 +58,7 @@ import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.bytecode.BytecodeLocation;
 import com.oracle.truffle.api.bytecode.BytecodeNode;
 import com.oracle.truffle.api.bytecode.BytecodeRootNode;
+import com.oracle.truffle.api.bytecode.BytecodeVersion;
 import com.oracle.truffle.api.bytecode.ConstantOperand;
 import com.oracle.truffle.api.bytecode.ContinuationRootNode;
 import com.oracle.truffle.api.bytecode.ForceQuickening;
@@ -273,6 +274,7 @@ import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 @ImportStatic(JSBytecodeRootNode.class)
 @GenerateBytecode(//
                 languageClass = JavaScriptLanguage.class, //
+                version = BytecodeVersion.V2, //
                 tagTreeNodeLibrary = JSBytecodeScopeExports.class, //
                 enableBlockScoping = true, //
                 enableYield = true, //

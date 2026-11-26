@@ -123,7 +123,10 @@ public class NodeLibraryTest extends JSTest {
                 int pOffset = IntStream.range(0, bytecode.getLocalCount(bci)).filter(i -> String.valueOf(bytecode.getLocalName(bci, i)).equals("p")).findFirst().orElseThrow(
                                 () -> new AssertionError("bytecode local 'p' not found"));
                 bytecode.setLocalValue(bci, frame, pOffset, 42);
-                assertParameterValue(NodeLibrary.getUncached().getScope(tagNode, frame, true));
+                Object scope = NodeLibrary.getUncached().getScope(tagNode, frame, true);
+                assertParameterValue(scope);
+                bytecode.setLocalValue(bci, frame, pOffset, BytecodeNode.INVALID);
+                Assert.assertSame(Undefined.instance, InteropLibrary.getUncached().readMember(scope, "p"));
             } finally {
                 bytecodeHelper.leaveContext();
             }

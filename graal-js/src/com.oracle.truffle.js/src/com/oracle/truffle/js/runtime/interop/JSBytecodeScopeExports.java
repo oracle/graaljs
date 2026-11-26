@@ -716,8 +716,10 @@ public final class JSBytecodeScopeExports {
         @Override
         Object read() {
             Object value = bytecode.getLocalValue(bci, frame, offset);
-            if (receiver && value == Undefined.instance) {
+            if (receiver && (value == BytecodeNode.INVALID || value == Undefined.instance)) {
                 return ScopeVariables.thisFromFunctionOrArguments(frame.getArguments());
+            } else if (value == BytecodeNode.INVALID) {
+                return Undefined.instance;
             } else if (JSFrameUtil.isImportBinding(metadata)) {
                 return ReadImportBindingNode.create().execute((ExportResolution) value);
             }
