@@ -74,6 +74,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ValueProfile;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.api.utilities.TruffleWeakReference;
 import com.oracle.truffle.js.nodes.JSGuards;
 import com.oracle.truffle.js.nodes.JSNodeUtil;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -1026,21 +1027,30 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
     private static final class FunctionInstanceCacheNode extends DirectJSFunctionCacheNode {
 
-        private final JSFunctionObject functionObj;
+        /**
+         * The cached function instance is only referenced weakly: a closure must not be kept alive
+         * (together with everything reachable from its lexical environment) just because a call
+         * site has seen it. Once the instance has died, this entry can never match again; it is
+         * replaced by a function data cache entry as soon as another instance of the same function
+         * is called (see {@link JSFunctionCallNode#specializeDirectCallInstance}).
+         */
+        private final TruffleWeakReference<Object> functionRef;
+        private final JSFunctionData functionData;
 
         FunctionInstanceCacheNode(JSFunctionObject functionObj, CallTarget callTarget, byte flags) {
             super(callTarget, flags);
-            this.functionObj = functionObj;
+            this.functionRef = new TruffleWeakReference<>(functionObj);
+            this.functionData = JSFunction.getFunctionData(functionObj);
         }
 
         @Override
         protected boolean accept(Object function) {
-            return functionObj == function;
+            return functionRef.refersTo(function);
         }
 
         @Override
         protected JSFunctionData getFunctionData() {
-            return JSFunction.getFunctionData(functionObj);
+            return functionData;
         }
 
         @Override
