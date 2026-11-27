@@ -51,3 +51,23 @@ assertSame(1, sealed[0]);
 
 sealed[0] = "assignment";
 assertSame("assignment", sealed[0]);
+
+let lengthValue = 1.5;
+class WithLengthValue extends Base {
+    length = lengthValue;
+}
+
+// Giving an element non-default attributes creates a slow array.
+const slowArray = Object.defineProperty([1], "0", {writable: false});
+assertThrows(() => new WithLengthValue(slowArray), RangeError);
+
+let coercions = 0;
+lengthValue = {
+    valueOf() {
+        coercions++;
+        return 2;
+    }
+};
+assertThrows(() => new WithLengthValue(slowArray), TypeError);
+assertSame(2, coercions);
+assertSame(1, slowArray.length);

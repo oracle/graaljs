@@ -1037,7 +1037,10 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         // the property when the current flags do not match data property and
         // when it is possible to do so (i.e. when it is configurable)
         if (isOwnProperty()) {
-            if (JSAttributes.isConfigurable(property.getFlags()) && property.getFlags() != JSAttributes.configurableEnumerableWritable()) {
+            if (isArrayLengthProperty(property)) {
+                // ArraySetLength coerces and validates the value before checking the descriptor.
+                return createGenericPropertyNode();
+            } else if (JSAttributes.isConfigurable(property.getFlags()) && property.getFlags() != JSAttributes.configurableEnumerableWritable()) {
                 return new DataPropertyPutWithFlagsNode(shapeCheck);
             } else if (!JSAttributes.isConfigurable(property.getFlags()) && JSAttributes.isConfigurable(getAttributeFlags())) {
                 return createReadOnlyPropertySetNode(thisObj, shapeCheck, isStrict(), property);
