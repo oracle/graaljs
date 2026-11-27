@@ -163,13 +163,12 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
         return builder.build();
     }
 
-    // Helper node for built-ins that produce promise whose resolution can be obtained
-    // synchronously.
+    // Shared promise settlement and module decoding for asynchronous WebAssembly built-ins.
     protected abstract static class PromisifiedBuiltinNode extends JSBuiltinNode {
 
-        @Child NewPromiseCapabilityNode newPromiseCapability;
-        @Child JSFunctionCallNode promiseResolutionCallNode;
-        @Child TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child protected NewPromiseCapabilityNode newPromiseCapability;
+        @Child private JSFunctionCallNode promiseResolutionCallNode;
+        @Child private TryCatchNode.GetErrorObjectNode getErrorObjectNode;
         @Child protected WebAssemblyModuleDecodeNode moduleDecodeNode;
         protected final BranchProfile errorBranch = BranchProfile.create();
 
@@ -180,22 +179,17 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
             this.moduleDecodeNode = WebAssemblyModuleDecodeNode.create();
         }
 
-        protected abstract Object process(Object[] args);
+        protected final void resolve(PromiseCapabilityRecord promiseCapability, Object resolution) {
+            promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), resolution));
+        }
 
-        protected JSPromiseObject promisify(Object[] args) {
-            PromiseCapabilityRecord promiseCapability = newPromiseCapability.executeDefault();
-            try {
-                Object resolution = process(args);
-                promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), resolution));
-            } catch (AbstractTruffleException ex) {
-                if (getErrorObjectNode == null) {
-                    CompilerDirectives.transferToInterpreterAndInvalidate();
-                    getErrorObjectNode = insert(TryCatchNode.GetErrorObjectNode.create());
-                }
-                Object error = getErrorObjectNode.execute(ex);
-                promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), error));
+        protected final void reject(PromiseCapabilityRecord promiseCapability, AbstractTruffleException ex) {
+            if (getErrorObjectNode == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                getErrorObjectNode = insert(TryCatchNode.GetErrorObjectNode.create());
             }
-            return (JSPromiseObject) promiseCapability.getPromise();
+            Object error = getErrorObjectNode.execute(ex);
+            promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), error));
         }
 
     }
@@ -213,17 +207,22 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
 
         @Specialization
         protected Object compile(Object byteSource, Object options) {
-            return promisify(new Object[]{byteSource, options});
+            JSRealm realm = getRealm();
+            PromiseCapabilityRecord promiseCapability = newPromiseCapability.execute(realm.getPromiseConstructor());
+            try {
+                resolve(promiseCapability, compileImpl(realm, byteSource, options));
+            } catch (AbstractTruffleException ex) {
+                reject(promiseCapability, ex);
+            }
+            return promiseCapability.getPromise();
         }
 
-        @Override
-        protected Object process(Object[] args) {
-            exportByteSourceNode.validate(args[0]);
-            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(args[1]);
-            ByteSequence byteSource = exportByteSourceNode.execute(args[0]);
+        private JSWebAssemblyModuleObject compileImpl(JSRealm realm, Object byteSource, Object options) {
+            exportByteSourceNode.validate(byteSource);
+            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
+            ByteSequence wasmByteSource = exportByteSourceNode.execute(byteSource);
             compileOptions.checkForDuplicateBuiltins(this, errorBranch);
-            JSRealm realm = getRealm();
-            Source wasmSource = buildSource(byteSource, compileOptions);
+            Source wasmSource = buildSource(wasmByteSource, compileOptions);
             Object wasmModule = moduleDecodeNode.execute(realm, wasmSource);
             return JSWebAssemblyModule.create(getContext(), realm, wasmModule, wasmSource);
         }
@@ -250,50 +249,47 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
 
         @Specialization
         protected Object instantiate(Object byteSourceOrModule, Object importObject, Object options) {
-            JSPromiseObject promise = promisify(new Object[]{byteSourceOrModule, importObject, options});
-
-            if (byteSourceOrModule instanceof JSWebAssemblyModuleObject) {
-                return promise;
-            }
-
-            assert !JSPromise.isPending(promise);
-            if (JSPromise.isRejected(promise)) {
-                return promise;
-            }
-
-            JSContext context = getContext();
             JSRealm realm = getRealm();
             PromiseCapabilityRecord promiseCapability = newPromiseCapability.execute(realm.getPromiseConstructor());
-            JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.WebAssemblySourceInstantiation, (c) -> createSourceInstantiationImpl(c));
-            performPromiseThenNode.execute(promise, JSFunction.create(realm, functionData), Undefined.instance, promiseCapability);
-            return promiseCapability.getPromise();
+            try {
+                resolve(promiseCapability, instantiateImpl(realm, byteSourceOrModule, importObject, options));
+            } catch (AbstractTruffleException ex) {
+                reject(promiseCapability, ex);
+            }
+            JSPromiseObject promise = (JSPromiseObject) promiseCapability.getPromise();
+            assert !JSPromise.isPending(promise);
+            if (byteSourceOrModule instanceof JSWebAssemblyModuleObject || JSPromise.isRejected(promise)) {
+                return promise;
+            }
+
+            PromiseCapabilityRecord resultCapability = newPromiseCapability.execute(realm.getPromiseConstructor());
+            JSFunctionData functionData = getContext().getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.WebAssemblySourceInstantiation, (c) -> createSourceInstantiationImpl(c));
+            performPromiseThenNode.execute(promise, JSFunction.create(realm, functionData), Undefined.instance, resultCapability);
+            return resultCapability.getPromise();
         }
 
-        @Override
-        protected Object process(Object[] args) {
-            Object byteSourceOrModule = args[0];
-            Object importObject = args[1];
-            Object options = args[2];
-
-            JSRealm realm = getRealm();
-            if (byteSourceOrModule instanceof JSWebAssemblyModuleObject) {
-                if (importObject != Undefined.instance && !isObjectNode.executeBoolean(importObject)) {
-                    throw Errors.createTypeError("WebAssembly.instantiate(): Argument 1 must be an object", this);
-                }
-                Object wasmModule = ((JSWebAssemblyModuleObject) byteSourceOrModule).getWASMModule();
+        private Object instantiateImpl(JSRealm realm, Object byteSourceOrModule, Object importObject, Object options) {
+            // A compiled module selects the module overload regardless of argument count.
+            if (byteSourceOrModule instanceof JSWebAssemblyModuleObject moduleObject) {
+                validateImportObject(importObject);
+                Object wasmModule = moduleObject.getWASMModule();
                 return instantiateModule(getContext(), realm, wasmModule, importObject, instantiateModuleLib);
             }
 
             exportByteSourceNode.validate(byteSourceOrModule);
-            if (importObject != Undefined.instance && !isObjectNode.executeBoolean(importObject)) {
-                throw Errors.createTypeError("WebAssembly.instantiate(): Argument 1 must be an object", this);
-            }
+            validateImportObject(importObject);
             WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
             ByteSequence wasmByteSource = exportByteSourceNode.execute(byteSourceOrModule);
             compileOptions.checkForDuplicateBuiltins(this, errorBranch);
             Source wasmSource = buildSource(wasmByteSource, compileOptions);
             Object wasmModule = moduleDecodeNode.execute(realm, wasmSource);
             return new InstantiatedSourceInfo(wasmModule, importObject, wasmSource);
+        }
+
+        private void validateImportObject(Object importObject) {
+            if (importObject != Undefined.instance && !isObjectNode.executeBoolean(importObject)) {
+                throw Errors.createTypeError("WebAssembly.instantiate(): Argument 1 must be an object", this);
+            }
         }
 
         public static JSWebAssemblyInstanceObject instantiateModule(JSContext context, JSRealm realm, Object wasmModule, Object importObject, InteropLibrary instantiateModuleLib) {

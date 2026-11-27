@@ -281,19 +281,49 @@ assertThrowsSame(() => new WebAssembly.Module(new Uint8Array(), {
     },
 }), optionsBeforeCopyError);
 
-// Module-based instantiate ignores a third options argument entirely.
-let ignoredOptionsGets = 0;
+// Match Node.js and browser behavior rather than following Web IDL overload resolution rules:
+// Module-based instantiate ignores compile options without reading their properties,
+// even when additional arguments are supplied.
 const ordinaryModule = new WebAssembly.Module(EMPTY_MODULE);
-expectRejected(WebAssembly.instantiate(EMPTY_MODULE, undefined, {builtins: null}), error => assertTrue(error instanceof TypeError));
-asyncTests.push(WebAssembly.instantiate(ordinaryModule, undefined, {
+let ignoredOptionsGets = 0;
+const unreadOptions = {
     get builtins() {
         ignoredOptionsGets++;
         throw new Error('must not be read');
     },
-}).then(instance => {
-    assertTrue(instance instanceof WebAssembly.Instance);
+    get importedStringConstants() {
+        ignoredOptionsGets++;
+        throw new Error('must not be read');
+    },
+};
+for (const args of [
+    [],
+    [undefined],
+    [{}],
+    [undefined, undefined],
+    [{}, {}],
+    [{}, null],
+    [{}, 42],
+    [{}, unreadOptions],
+    [{}, undefined, unreadOptions],
+]) {
+    asyncTests.push(WebAssembly.instantiate(ordinaryModule, ...args).then(instance => {
+        assertTrue(instance instanceof WebAssembly.Instance);
+        assertSame(0, ignoredOptionsGets);
+    }));
+}
+expectRejected(WebAssembly.instantiate(ordinaryModule, null, unreadOptions), error => {
+    assertTrue(error instanceof TypeError);
     assertSame(0, ignoredOptionsGets);
-}));
+});
+for (const args of [[], [{}], [{}, undefined], [{}, {}, unreadOptions]]) {
+    asyncTests.push(WebAssembly.instantiate(EMPTY_MODULE, ...args).then(result => {
+        assertTrue(result.module instanceof WebAssembly.Module);
+        assertTrue(result.instance instanceof WebAssembly.Instance);
+        assertSame(0, ignoredOptionsGets);
+    }));
+}
+expectRejected(WebAssembly.instantiate(EMPTY_MODULE, undefined, {builtins: null}), error => assertTrue(error instanceof TypeError));
 
 asyncTests.push(WebAssembly.compile(EMPTY_MODULE, {builtins: ['unknown']}).then(module => {
     assertTrue(module instanceof WebAssembly.Module);
