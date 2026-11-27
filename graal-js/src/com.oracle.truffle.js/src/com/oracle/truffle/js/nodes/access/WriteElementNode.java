@@ -602,11 +602,19 @@ public class WriteElementNode extends JSTargetableNode {
         }
 
         private void setPropertyGenericEvaluatedIndex(JSDynamicObject targetObject, long index, Object value, Object receiver, WriteElementNode root) {
-            JSObject.setWithReceiver(targetObject, index, value, receiver, root.isStrict, jsclassProfile, root);
+            if (root.writeOwn) {
+                JSRuntime.createDataProperty(targetObject, Strings.fromLong(index), value, root.isStrict);
+            } else {
+                JSObject.setWithReceiver(targetObject, index, value, receiver, root.isStrict, jsclassProfile, root);
+            }
         }
 
         private void setPropertyGenericEvaluatedStringOrSymbol(JSDynamicObject targetObject, Object key, Object value, Object receiver, WriteElementNode root) {
-            JSObject.setWithReceiver(targetObject, key, value, receiver, root.isStrict, jsclassProfile, root);
+            if (root.writeOwn) {
+                JSRuntime.createDataProperty(targetObject, key, value, root.isStrict);
+            } else {
+                JSObject.setWithReceiver(targetObject, key, value, receiver, root.isStrict, jsclassProfile, root);
+            }
         }
 
         private void setPropertyGeneric(JSDynamicObject targetObject, Object index, Object value, Object receiver, WriteElementNode root) {
