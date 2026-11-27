@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -46,6 +46,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Reader;
 import java.io.Writer;
+import java.lang.ref.Reference;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
@@ -492,6 +493,8 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
             throw toScriptException(e);
         } finally {
             evalCalled = true;
+            // Keep the default engine and context globals available throughout guest execution.
+            Reference.reachabilityFence(engineBindings);
         }
     }
 
@@ -536,7 +539,12 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
             return ((GraalJSBindings) engineB);
         } else {
             GraalJSBindings bindings = new GraalJSBindings(createContext(engineB), scriptContext, this);
-            bindings.putAll(engineB);
+            engineB.forEach((key, value) -> {
+                // The cached Context belongs in the Java bindings, not in its own JS global.
+                if (!POLYGLOT_CONTEXT.equals(key)) {
+                    bindings.put(key, value);
+                }
+            });
             return bindings;
         }
     }
@@ -583,6 +591,8 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
             return thisValue.invokeMember(name, args).as(Object.class);
         } catch (PolyglotException e) {
             throw toScriptException(e);
+        } finally {
+            Reference.reachabilityFence(engineBindings);
         }
     }
 
@@ -601,6 +611,8 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
             return function.execute(args).as(Object.class);
         } catch (PolyglotException e) {
             throw toScriptException(e);
+        } finally {
+            Reference.reachabilityFence(engineBindings);
         }
     }
 

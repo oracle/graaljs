@@ -10,6 +10,7 @@ See [release calendar](https://www.graalvm.org/release-calendar/) for release da
 * Added a new bytecode interpreter, available behind the experimental option `--js.bci=true`. The AST interpreter remains the default.
 * Contexts using the `CONSTRAINED` sandbox policy or stricter now default to the `en-US` locale and UTC time zone instead of host defaults. Explicit `js.locale` and `Context.Builder.timeZone` settings are preserved.
 * Updated Node.js to version 24.24.0.
+* ScriptEngine: The `engine` and `context` global variables no longer keep the `ScriptEngine` and `ScriptContext` they refer to alive, so an unreferenced script engine and its polyglot `Context` can now be garbage collected. As a consequence, JavaScript code that runs after the application has dropped these references may find `engine` or `context` to be `undefined`. To avoid this, keep a strong reference to the `ScriptEngine` (and to any custom `ScriptContext`) for as long as JavaScript code may access these variables. Both globals are now accessor properties, assigning to them works as before. The internal `polyglot.context` binding is no longer visible as a global variable to scripts evaluated with a custom `ScriptContext`.
 
 ## Version 25.6
 * Updated Node.js to version 24.22.3.
