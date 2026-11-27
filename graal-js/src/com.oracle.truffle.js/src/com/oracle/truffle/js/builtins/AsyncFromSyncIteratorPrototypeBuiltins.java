@@ -349,12 +349,12 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
             PromiseCapabilityRecord promiseCapability = createPromiseCapability();
             IteratorRecord syncIteratorRecord = thisObj.getSyncIteratorRecord();
             Object syncIterator = syncIteratorRecord.getIterator();
-            Object method = getMethod().executeWithTarget(syncIterator);
-            if (method == Undefined.instance) {
-                return processUndefinedMethod(promiseCapability, value, syncIteratorRecord);
-            }
             Object returnResult;
             try {
+                Object method = getMethod().executeWithTarget(syncIterator);
+                if (method == Undefined.instance) {
+                    return processUndefinedMethod(promiseCapability, value, syncIteratorRecord);
+                }
                 if (valuePresenceProfile.profile(this, JSArguments.getUserArgumentCount(frame.getArguments()) == 0)) {
                     returnResult = executeReturnMethod.executeCall(JSArguments.create(syncIterator, method));
                 } else {
