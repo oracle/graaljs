@@ -313,6 +313,19 @@ expectRejected(WebAssembly.compile(new Uint8Array(), {
     },
 }), error => assertSame(optionsBeforeCopyError, error));
 
+// SyntaxErrors from user code must not be mistaken for Wasm decoding failures.
+for (const invoke of [
+    options => WebAssembly.compile(EMPTY_MODULE, options),
+    options => WebAssembly.instantiate(EMPTY_MODULE, {}, options),
+]) {
+    for (const property of ['builtins', 'importedStringConstants']) {
+        const expected = new SyntaxError(`${property} getter`);
+        expectRejected(invoke({get [property]() { throw expected; }}), error => assertSame(expected, error));
+    }
+    const expected = new SyntaxError('builtin string conversion');
+    expectRejected(invoke({builtins: [{toString() { throw expected; }}]}), error => assertSame(expected, error));
+}
+
 Promise.all(asyncTests).catch(error => {
     throw error;
 });

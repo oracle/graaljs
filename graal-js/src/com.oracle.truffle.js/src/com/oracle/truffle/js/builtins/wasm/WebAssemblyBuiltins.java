@@ -48,11 +48,9 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.interop.ExceptionType;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
-import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
@@ -71,6 +69,7 @@ import com.oracle.truffle.js.nodes.promise.PerformPromiseThenNode;
 import com.oracle.truffle.js.nodes.wasm.ExportByteSourceNode;
 import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode;
 import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode.WebAssemblyCompileOptions;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyModuleDecodeNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.GraalJSException;
 import com.oracle.truffle.js.runtime.JSArguments;
@@ -171,12 +170,14 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
         @Child NewPromiseCapabilityNode newPromiseCapability;
         @Child JSFunctionCallNode promiseResolutionCallNode;
         @Child TryCatchNode.GetErrorObjectNode getErrorObjectNode;
+        @Child protected WebAssemblyModuleDecodeNode moduleDecodeNode;
         protected final BranchProfile errorBranch = BranchProfile.create();
 
         public PromisifiedBuiltinNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
             this.newPromiseCapability = NewPromiseCapabilityNode.create(context);
             this.promiseResolutionCallNode = JSFunctionCallNode.createCall();
+            this.moduleDecodeNode = WebAssemblyModuleDecodeNode.create();
         }
 
         protected abstract Object process(Object[] args);
@@ -187,23 +188,12 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
                 Object resolution = process(args);
                 promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getResolve(), resolution));
             } catch (AbstractTruffleException ex) {
-                errorBranch.enter();
-                try {
-                    InteropLibrary interop = InteropLibrary.getUncached(ex);
-                    ExceptionType type = interop.getExceptionType(ex);
-                    AbstractTruffleException exception = ex;
-                    if (type == ExceptionType.PARSE_ERROR) {
-                        exception = Errors.createWasmCompileError(ex, this);
-                    }
-                    if (getErrorObjectNode == null) {
-                        CompilerDirectives.transferToInterpreterAndInvalidate();
-                        getErrorObjectNode = insert(TryCatchNode.GetErrorObjectNode.create());
-                    }
-                    Object error = getErrorObjectNode.execute(exception);
-                    promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), error));
-                } catch (UnsupportedMessageException umex) {
-                    throw Errors.shouldNotReachHere(umex);
+                if (getErrorObjectNode == null) {
+                    CompilerDirectives.transferToInterpreterAndInvalidate();
+                    getErrorObjectNode = insert(TryCatchNode.GetErrorObjectNode.create());
                 }
+                Object error = getErrorObjectNode.execute(ex);
+                promiseResolutionCallNode.executeCall(JSArguments.createOneArg(Undefined.instance, promiseCapability.getReject(), error));
             }
             return (JSPromiseObject) promiseCapability.getPromise();
         }
@@ -234,7 +224,7 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
             compileOptions.checkForDuplicateBuiltins(this, errorBranch);
             JSRealm realm = getRealm();
             Source wasmSource = buildSource(byteSource, compileOptions);
-            Object wasmModule = JSWebAssemblyModule.moduleDecode(realm, wasmSource);
+            Object wasmModule = moduleDecodeNode.execute(realm, wasmSource);
             return JSWebAssemblyModule.create(getContext(), realm, wasmModule, wasmSource);
         }
 
@@ -301,23 +291,9 @@ public class WebAssemblyBuiltins extends JSBuiltinsContainer.SwitchEnum<WebAssem
             WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
             ByteSequence wasmByteSource = exportByteSourceNode.execute(byteSourceOrModule);
             compileOptions.checkForDuplicateBuiltins(this, errorBranch);
-            try {
-                try {
-                    Source wasmSource = buildSource(wasmByteSource, compileOptions);
-                    Object wasmModule = JSWebAssemblyModule.moduleDecode(realm, wasmSource);
-                    return new InstantiatedSourceInfo(wasmModule, importObject, wasmSource);
-                } catch (AbstractTruffleException ex) {
-                    errorBranch.enter();
-                    ExceptionType type = InteropLibrary.getUncached(ex).getExceptionType(ex);
-                    if (type == ExceptionType.PARSE_ERROR) {
-                        throw Errors.createWasmCompileError(ex, this);
-                    } else {
-                        throw ex;
-                    }
-                }
-            } catch (InteropException ex) {
-                throw Errors.shouldNotReachHere(ex);
-            }
+            Source wasmSource = buildSource(wasmByteSource, compileOptions);
+            Object wasmModule = moduleDecodeNode.execute(realm, wasmSource);
+            return new InstantiatedSourceInfo(wasmModule, importObject, wasmSource);
         }
 
         public static JSWebAssemblyInstanceObject instantiateModule(JSContext context, JSRealm realm, Object wasmModule, Object importObject, InteropLibrary instantiateModuleLib) {
