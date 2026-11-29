@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,6 +42,7 @@ package com.oracle.truffle.js.nodes.unary;
 
 import java.util.Set;
 
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -52,6 +53,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
+@OperationProxy.Proxyable
 @ImportStatic({JSConfig.class})
 public abstract class IsNullNode extends IsIdenticalBaseNode {
 
@@ -60,22 +62,22 @@ public abstract class IsNullNode extends IsIdenticalBaseNode {
     }
 
     @Specialization(guards = {"isJSNull(operand)"})
-    protected static boolean doNull(@SuppressWarnings("unused") Object operand) {
+    public static boolean doNull(@SuppressWarnings("unused") Object operand) {
         return true;
     }
 
     @Specialization(guards = {"isUndefined(operand)"})
-    protected static boolean doUndefined(@SuppressWarnings("unused") Object operand) {
+    public static boolean doUndefined(@SuppressWarnings("unused") Object operand) {
         return false;
     }
 
     @Specialization(guards = {"isJSObject(operand)"})
-    protected static boolean doObject(@SuppressWarnings("unused") Object operand) {
+    public static boolean doObject(@SuppressWarnings("unused") Object operand) {
         return false;
     }
 
     @Specialization(guards = {"!isJSDynamicObject(operand)"}, limit = "InteropLibraryLimit")
-    protected static boolean doCached(Object operand,
+    public static boolean doCached(Object operand,
                     @CachedLibrary("operand") InteropLibrary interop) {
         assert operand != Undefined.instance;
         return interop.isNull(operand);

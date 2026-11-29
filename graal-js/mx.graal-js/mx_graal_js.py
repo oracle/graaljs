@@ -99,17 +99,24 @@ def _graal_js_gate_runner(args, tasks):
             with open(os.devnull, 'w') as devnull:  # pylint: disable=unspecified-encoding
                 js(['--help'], out=devnull)
 
+    commonOptions = ['--enable-timing', '--very-verbose', '--suite', _suite.name]
     webassemblyTestSuite = re.escape('com.oracle.truffle.js.test.wasm.')
+
     with Task('UnitTests', tasks, tags=[GraalJsDefaultTags.default, GraalJsDefaultTags.all, GraalJsDefaultTags.coverage], report=True) as t:
         if t:
-            noWebAssemblyTestSuite = '^(?!' + webassemblyTestSuite  + ')'
-            commonOptions = ['--enable-timing', '--very-verbose', '--suite', _suite.name]
-            unittest(['--regex', noWebAssemblyTestSuite] + commonOptions, test_report_tags={'task': t.title})
-            unittest(['--regex', 'ZoneRulesProviderTest', '-Djava.time.zone.DefaultZoneRulesProvider=com.oracle.truffle.js.test.runtime.SimpleZoneRulesProvider'] + commonOptions, test_report_tags={'task': t.title})
+            sandboxPolicyOptionsTest = 'com.oracle.truffle.js.test.polyglot.SandboxPolicyOptionsTest'
+            standardUnitTestSuites = '^(?!' + webassemblyTestSuite + '|' + re.escape(sandboxPolicyOptionsTest) + '$)'
+
+            unittest(commonOptions + ['--regex', standardUnitTestSuites, '-Dpolyglot.js.bci=false'], test_report_tags={'task': t.title})
+            unittest(commonOptions + ['--regex', standardUnitTestSuites, '-Dpolyglot.js.bci=true'], test_report_tags={'task': t.title})
+
+            # Sandbox option validation must not be run with experimental options.
+            unittest(commonOptions + [sandboxPolicyOptionsTest], test_report_tags={'task': t.title})
+            unittest(commonOptions + ['--regex', 'ZoneRulesProviderTest', '-Djava.time.zone.DefaultZoneRulesProvider=com.oracle.truffle.js.test.runtime.SimpleZoneRulesProvider'], test_report_tags={'task': t.title})
 
     with Task('WebAssemblyTests', tasks, tags=[GraalJsDefaultTags.webassembly, GraalJsDefaultTags.all, GraalJsDefaultTags.coverage], report=True) as t:
         if t:
-            unittest(['--regex', webassemblyTestSuite, '--enable-timing', '--very-verbose', '--suite', _suite.name], test_report_tags={'task': t.title})
+            unittest(commonOptions + ['--regex', webassemblyTestSuite], test_report_tags={'task': t.title})
 
     gateTestConfigs = {
         GraalJsDefaultTags.default: ['gate'],
@@ -117,7 +124,8 @@ def _graal_js_gate_runner(args, tasks):
         'noic': ['-Dpolyglot.js.property-cache-limit=0', '-Dpolyglot.js.function-cache-limit=0', 'gate'],
         'directbytebuffer': ['-Dpolyglot.js.direct-byte-buffer=true', 'gate'],
         'cloneuninitialized': ['-Dpolyglot.js.test-clone-uninitialized=true', 'gate'],
-        'lazytranslation': ['-Dpolyglot.js.lazy-translation=true', 'gate'],
+        'lazytranslation': ['-Dpolyglot.js.lazy-translation=true', '-Dpolyglot.js.bci=false', 'gate'],
+        'bci': ['-Dpolyglot.js.bci=true', 'gate'],
         'zonerulesbasedtimezones': ['-Dpolyglot.js.zone-rules-based-time-zones=true', 'gate'],
         'shareengine': ['gate', 'shareengine'],
         'latestversion': ['gate', 'minesversion=staging'],

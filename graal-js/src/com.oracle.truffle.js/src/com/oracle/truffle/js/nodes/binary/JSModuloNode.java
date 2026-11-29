@@ -43,9 +43,11 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -58,6 +60,7 @@ import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "%")
 public abstract class JSModuloNode extends JSBinaryNode {
 
@@ -69,28 +72,29 @@ public abstract class JSModuloNode extends JSBinaryNode {
         return JSModuloNodeGen.create(left, right);
     }
 
+    @NeverDefault
     public static JSModuloNode create() {
         return create(null, null);
     }
 
     public abstract Object execute(Object a, Object b);
 
-    static boolean isPowOf2(int b) {
+    public static boolean isPowOf2(int b) {
         return (b > 0) && (b & (b - 1)) == 0;
     }
 
     @Specialization(guards = {"a >= 0", "isPowOf2(b)"})
-    protected static int doIntPow2(int a, int b) {
+    public static int doIntPow2(int a, int b) {
         return a & (b - 1);
     }
 
     @Specialization(guards = {"a >= 0", "!isPowOf2(b)"}, rewriteOn = ArithmeticException.class)
-    protected static int doInt(int a, int b) {
+    public static int doInt(int a, int b) {
         return a % b;
     }
 
     @Specialization(guards = "a < 0", rewriteOn = ArithmeticException.class)
-    protected static int doIntNegative(int a, int b) {
+    public static int doIntNegative(int a, int b) {
         int result = isPowOf2(b) ? -(-a & (b - 1)) : a % b;
         if (result == 0) {
             throw arithmeticException();
@@ -99,35 +103,35 @@ public abstract class JSModuloNode extends JSBinaryNode {
     }
 
     @Specialization
-    protected static double doDouble(double a, double b) {
+    public static double doDouble(double a, double b) {
         return a % b;
     }
 
     @Specialization(guards = {"!isBigIntZero(b)"})
-    protected static BigInt doBigInteger(BigInt a, BigInt b) {
+    public static BigInt doBigInteger(BigInt a, BigInt b) {
         return a.remainder(b);
     }
 
     @Specialization(guards = "isBigIntZero(b)")
-    protected static void doBigIntegerZeroDivision(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b,
+    public static Object doBigIntegerZeroDivision(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b,
                     @Bind Node node) {
         throw Errors.createRangeError("Remainder of zero division", node);
     }
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected static Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected static TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_PERCENT;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {
                     "doInt", "doIntNegative", "doDouble", "doBigInteger", "doBigIntegerZeroDivision"})
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSModuloNode nestedModuloNode,
                     @Cached JSToNumericNode toNumeric1Node,

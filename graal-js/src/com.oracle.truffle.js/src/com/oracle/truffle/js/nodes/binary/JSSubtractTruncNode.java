@@ -40,10 +40,12 @@
  */
 package com.oracle.truffle.js.nodes.binary;
 
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "-")
 public abstract class JSSubtractTruncNode extends JSSubtractNode {
 

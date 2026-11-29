@@ -43,8 +43,10 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -57,6 +59,7 @@ import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "/")
 public abstract class JSDivideNode extends JSBinaryNode {
 
@@ -68,6 +71,7 @@ public abstract class JSDivideNode extends JSBinaryNode {
         return JSDivideNodeGen.create(left, right);
     }
 
+    @NeverDefault
     public static JSDivideNode create() {
         return create(null, null);
     }
@@ -75,13 +79,13 @@ public abstract class JSDivideNode extends JSBinaryNode {
     public abstract Object execute(Object a, Object b);
 
     // otherwise, explicitly check for cornercase
-    protected static boolean isCornercase(int a, int b) {
+    public static boolean isCornercase(int a, int b) {
         return a != 0 && !(b == -1 && a == Integer.MIN_VALUE);
     }
 
     // when b is positive, the result will fit int (if without remainder)
     @Specialization(rewriteOn = ArithmeticException.class, guards = "b > 0")
-    protected int doInt1(int a, int b) {
+    public static int doInt1(int a, int b) {
         if (a % b == 0) {
             return a / b;
         }
@@ -92,43 +96,43 @@ public abstract class JSDivideNode extends JSBinaryNode {
     // when a == 0, result would be NegativeZero
     // when a == Integer.MIN_VALUE && b == -1, result does not fit into int
     @Specialization(rewriteOn = ArithmeticException.class, guards = "a > 0")
-    protected int doInt2(int a, int b) {
+    public static int doInt2(int a, int b) {
         return doInt1(a, b);
     }
 
     @Specialization(rewriteOn = ArithmeticException.class, guards = "isCornercase(a, b)")
-    protected int doInt3(int a, int b) {
+    public static int doInt3(int a, int b) {
         return doInt1(a, b);
     }
 
     @Specialization(replaces = {"doInt1", "doInt2", "doInt3"})
-    protected double doDouble(double a, double b) {
+    public static double doDouble(double a, double b) {
         return a / b;
     }
 
     @Specialization(guards = "isBigIntZero(b)")
-    protected BigInt doBigIntZeroDivision(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
+    public static BigInt doBigIntZeroDivision(@SuppressWarnings("unused") BigInt a, @SuppressWarnings("unused") BigInt b) {
         throw Errors.createRangeError("Division by zero");
     }
 
     @Specialization(guards = "!isBigIntZero(b)")
-    protected BigInt doBigInt(BigInt a, BigInt b) {
+    public static BigInt doBigInt(BigInt a, BigInt b) {
         return a.divide(b);
     }
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SLASH;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = "doDouble")
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSDivideNode nestedDivideNode,
                     @Cached JSToNumericNode toNumeric1Node,

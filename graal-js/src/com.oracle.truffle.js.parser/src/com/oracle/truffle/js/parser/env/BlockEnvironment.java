@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,6 +40,8 @@
  */
 package com.oracle.truffle.js.parser.env;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -64,6 +66,7 @@ public final class BlockEnvironment extends Environment {
     private final JSFrameSlot blockScopeSlot;
     private int frameStart = -1;
     private int frameEnd = -1;
+    private final List<JSFrameSlot> bytecodeSlots = new ArrayList<>();
 
     private static final DebugCounter reifiedScopes = DebugCounter.create("Reified scopes");
     private static final DebugCounter virtualScopes = DebugCounter.create("Virtual scopes");
@@ -88,7 +91,7 @@ public final class BlockEnvironment extends Environment {
     }
 
     public static boolean isScopeCaptured(Scope blockScope) {
-        return blockScope == null || blockScope.hasClosures() || blockScope.hasNestedEval() || blockScope.isClassHeadScope();
+        return blockScope == null || blockScope.hasClosures() || blockScope.hasNestedEval() || blockScope.isClassHeadScope() || blockScope.isModuleScope();
     }
 
     public BlockEnvironment(Environment parent, NodeFactory factory, JSContext context) {
@@ -162,12 +165,15 @@ public final class BlockEnvironment extends Environment {
     public void addFrameSlotFromSymbol(Symbol symbol) {
         Object id = slotId(symbol.getNameTS());
         assert (!hasScopeFrame() || !getBlockFrameDescriptor().contains(id)) && !getFunctionFrameDescriptor().contains(id) : symbol;
-        if (symbol.isClosedOver() || (scope != null && scope.hasNestedEval()) || !context.getLanguageOptions().scopeOptimization()) {
+        if (symbol.isClosedOver() || (scope != null && (scope.hasNestedEval() || scope.isModuleScope())) || !context.getLanguageOptions().scopeOptimization()) {
             getBlockFrameDescriptor().findOrAddFrameSlot(id, symbol.getFlags(), FrameSlotKind.Illegal);
         } else {
             JSFrameSlot slot = getFunctionFrameDescriptor().findOrAddFrameSlot(id, symbol.getFlags() | (!isFunctionBlock ? JSFrameUtil.IS_HOISTED_FROM_BLOCK : 0), FrameSlotKind.Illegal);
             if (!isFunctionBlock) {
                 updateSlotRange(slot);
+                if (symbol.isBlockScoped()) {
+                    bytecodeSlots.add(slot);
+                }
             }
         }
     }
@@ -189,6 +195,10 @@ public final class BlockEnvironment extends Environment {
         return frameEnd;
     }
 
+    public JSFrameSlot[] getBytecodeSlots() {
+        return bytecodeSlots.toArray(JSFrameSlot[]::new);
+    }
+
     @Override
     public Scope getScope() {
         return scope;
@@ -199,9 +209,8 @@ public final class BlockEnvironment extends Environment {
     }
 
     public boolean capturesFunctionFrame() {
-        // Modules do not have an extra block environment since their frames are expected to contain
-        // the module's exported bindings and are always materialized anyway; so we need to capture
-        // it as the parent of the outermost block scope frame, if any.
+        // The module environment needs the function frame as its parent for nested functions that
+        // access internal module state. Scope interop hides this implementation-only parent.
         return scopeLevel == 1 && function().isModule();
     }
 

@@ -69,12 +69,17 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * Sets the value of a private field with a private name in a JS object. Throws a TypeError if the
  * object does not have a field with this private name.
  */
-public abstract class PrivateFieldSetNode extends JSTargetableNode {
+public abstract class PrivateFieldSetNode extends JavaScriptNode {
     @Child @Executed protected JavaScriptNode targetNode;
     @Child @Executed protected JavaScriptNode keyNode;
     @Child @Executed protected JavaScriptNode valueNode;
     protected final JSContext context;
     private final TruffleString keyName;
+
+    @NeverDefault
+    public static PrivateFieldSetNode create(JSContext context, TruffleString keyName) {
+        return create(null, null, null, context, keyName);
+    }
 
     @NeverDefault
     public static PrivateFieldSetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JSContext context, TruffleString keyName) {
@@ -88,6 +93,8 @@ public abstract class PrivateFieldSetNode extends JSTargetableNode {
         this.context = context;
         this.keyName = keyName;
     }
+
+    public abstract Object executeEvaluated(Object target, Object key, Object value);
 
     @SuppressWarnings("truffle-static-method")
     @Specialization
@@ -119,11 +126,6 @@ public abstract class PrivateFieldSetNode extends JSTargetableNode {
     @Fallback
     Object missing(@SuppressWarnings("unused") Object target, @SuppressWarnings("unused") Object key, @SuppressWarnings("unused") Object value) {
         throw Errors.createTypeErrorCannotSetPrivateMember(keyName, this);
-    }
-
-    @Override
-    public final JavaScriptNode getTarget() {
-        return targetNode;
     }
 
     @Override

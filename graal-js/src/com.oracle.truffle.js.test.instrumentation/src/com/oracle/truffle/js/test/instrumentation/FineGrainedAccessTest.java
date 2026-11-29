@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,7 @@ package com.oracle.truffle.js.test.instrumentation;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -74,8 +75,8 @@ import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.TruffleObject;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
-import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.control.ReturnException;
 import com.oracle.truffle.js.nodes.control.YieldException;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
@@ -106,31 +107,32 @@ public abstract class FineGrainedAccessTest {
     protected static final String OPERATOR = "operator";
 
     @SuppressWarnings("unchecked")
-    public static final String getTagNames(JavaScriptNode node) {
+    public static final String getTagNames(Node node) {
         StringJoiner tags = new StringJoiner(" ");
+        InstrumentableNode instrumentableNode = (InstrumentableNode) node;
 
-        if (node.hasTag(StandardTags.StatementTag.class)) {
+        if (instrumentableNode.hasTag(StandardTags.StatementTag.class)) {
             tags.add("STMT");
         }
-        if (node.hasTag(StandardTags.RootTag.class)) {
+        if (instrumentableNode.hasTag(StandardTags.RootTag.class)) {
             tags.add("ROOT");
         }
-        if (node.hasTag(StandardTags.RootBodyTag.class)) {
+        if (instrumentableNode.hasTag(StandardTags.RootBodyTag.class)) {
             tags.add("BODY");
         }
-        if (node.hasTag(StandardTags.ExpressionTag.class)) {
+        if (instrumentableNode.hasTag(StandardTags.ExpressionTag.class)) {
             tags.add("EXPR");
         }
         for (Class<?> c : JSTags.ALL) {
-            if (node.hasTag((Class<? extends Tag>) c)) {
+            if (instrumentableNode.hasTag((Class<? extends Tag>) c)) {
                 tags.add(c.getSimpleName());
             }
         }
         return tags.toString();
     }
 
-    static String getAttributesDescription(JavaScriptNode instrumentedNode) {
-        Object nodeObject = instrumentedNode.getNodeObject();
+    static String getAttributesDescription(Node instrumentedNode) {
+        Object nodeObject = ((InstrumentableNode) instrumentedNode).getNodeObject();
         InteropLibrary interop = InteropLibrary.getUncached();
         StringJoiner attrs = new StringJoiner(", ");
         try {
@@ -151,7 +153,7 @@ public abstract class FineGrainedAccessTest {
     protected Context context;
     private boolean collecting;
     private List<Event> events;
-    private Deque<JavaScriptNode> stack;
+    private Deque<Node> stack;
     protected Instrumenter instrumenter;
     protected TestingExecutionInstrument instrument;
     private ExecutionEventNodeFactory factory;
@@ -168,11 +170,11 @@ public abstract class FineGrainedAccessTest {
 
         protected final Kind kind;
         protected final Object val;
-        protected final JavaScriptNode instrumentedNode;
+        protected final Node instrumentedNode;
         protected final EventContext context;
         protected final Object[] others;
 
-        public Event(EventContext context, Kind kind, JavaScriptNode instrumentedNode, Object inputValue, Object... others) {
+        public Event(EventContext context, Kind kind, Node instrumentedNode, Object inputValue, Object... others) {
             if (DEBUG) {
                 System.out.println("New event: " + kind + " === " + inputValue + "  === " + instrumentedNode.getClass().getSimpleName() +
                                 " [" + getTagNames(instrumentedNode) + "]" + " {" + getAttributesDescription(instrumentedNode) + "}");
@@ -267,7 +269,7 @@ public abstract class FineGrainedAccessTest {
 
     private static void assertKindTag(Event.Kind kind, Class<? extends Tag> tag, Event event) {
         assertTrue("expected " + kind.name() + " " + tag.getSimpleName() + ", actual [" + getTagNames(event.instrumentedNode) + ", " + event.kind + "]",
-                        event.instrumentedNode.hasTag(tag) && kind.equals(event.kind));
+                        ((InstrumentableNode) event.instrumentedNode).hasTag(tag) && kind.equals(event.kind));
     }
 
     protected void enterDeclareTag(String expectedVarName) {
@@ -326,8 +328,9 @@ public abstract class FineGrainedAccessTest {
                             collecting = true;
                         }
                         inputEvents.push(0);
-                        events.add(new Event(c, Event.Kind.ENTER, (JavaScriptNode) c.getInstrumentedNode(), null));
-                        stack.push((JavaScriptNode) c.getInstrumentedNode());
+                        Node instrumentedNode = c.getInstrumentedNode();
+                        events.add(new Event(c, Event.Kind.ENTER, instrumentedNode, null));
+                        stack.push(instrumentedNode);
                     }
 
                     @Override
@@ -336,7 +339,7 @@ public abstract class FineGrainedAccessTest {
                             return;
                         }
                         saveInputValue(frame, inputIndex, inputValue);
-                        events.add(new Event(c, Event.Kind.INPUT, (JavaScriptNode) c.getInstrumentedNode(), inputValue, inputIndex));
+                        events.add(new Event(c, Event.Kind.INPUT, c.getInstrumentedNode(), inputValue, inputIndex));
                         inputEvents.push(inputEvents.pop() + 1);
 
                     }
@@ -353,9 +356,9 @@ public abstract class FineGrainedAccessTest {
                             Object[] newValues = new Object[values.length + 1];
                             System.arraycopy(values, 0, newValues, 1, values.length);
                             newValues[0] = result;
-                            events.add(new Event(c, Event.Kind.RETURN, (JavaScriptNode) c.getInstrumentedNode(), newValues));
+                            events.add(new Event(c, Event.Kind.RETURN, c.getInstrumentedNode(), newValues));
                         } else {
-                            events.add(new Event(c, Event.Kind.RETURN, (JavaScriptNode) c.getInstrumentedNode(), new Object[]{result}));
+                            events.add(new Event(c, Event.Kind.RETURN, c.getInstrumentedNode(), new Object[]{result}));
                         }
                         stack.pop();
                         int expectedEvents = inputEvents.pop();
@@ -365,7 +368,7 @@ public abstract class FineGrainedAccessTest {
                              * types should not.
                              */
                             if (expectedEvents != values.length) {
-                                events.add(new Event(c, Event.Kind.UNEXPECTED_STATE, (JavaScriptNode) c.getInstrumentedNode(), expectedEvents + " != " + values.length));
+                                events.add(new Event(c, Event.Kind.UNEXPECTED_STATE, c.getInstrumentedNode(), expectedEvents + " != " + values.length));
                             }
                         }
                     }
@@ -375,7 +378,7 @@ public abstract class FineGrainedAccessTest {
                         if (!collecting) {
                             return;
                         }
-                        events.add(new Event(c, Event.Kind.RETURN_EXCEPTIONAL, (JavaScriptNode) c.getInstrumentedNode(), exception));
+                        events.add(new Event(c, Event.Kind.RETURN_EXCEPTIONAL, c.getInstrumentedNode(), exception));
                         stack.pop();
                         inputEvents.pop();
                     }
@@ -421,6 +424,7 @@ public abstract class FineGrainedAccessTest {
 
     protected Source evalWithTags(String src, Class<?>[] sourceSectionTags, Class<?>[] inputGeneratingTags) {
         binding = initAgent(sourceSectionTags, inputGeneratingTags);
+        assumeFineGrainedTagsSupported(sourceSectionTags);
         Source source = Source.create("js", src);
         evalWithCurrentBinding(source);
         return source;
@@ -433,6 +437,7 @@ public abstract class FineGrainedAccessTest {
 
     protected Source evalWithTags(Source source, Class<?>[] sourceSectionTags, Class<?>[] inputGeneratingTags) {
         binding = initAgent(sourceSectionTags, inputGeneratingTags);
+        assumeFineGrainedTagsSupported(sourceSectionTags);
         context.eval(source);
         return source;
     }
@@ -440,6 +445,18 @@ public abstract class FineGrainedAccessTest {
     protected Source evalWithNewTags(Source source, Class<?>[] sourceSectionTags, Class<?>[] inputGeneratingTags) {
         binding.dispose();
         return evalWithTags(source, sourceSectionTags, inputGeneratingTags);
+    }
+
+    protected final void assumeFineGrainedTagsSupported(Class<?>[] tags) {
+        if (JavaScriptLanguage.getJSContext(context).getLanguageOptions().bytecodeInterpreter()) {
+            for (Class<?> tag : tags) {
+                for (Class<?> jsTag : JSTags.ALL) {
+                    if (tag == jsTag) {
+                        assumeFalse("Fine-grained JavaScript tags are not supported by the bytecode interpreter yet", true);
+                    }
+                }
+            }
+        }
     }
 
     protected void declareInteropSymbol(String name, ForeignTestObject foreignObject) {
@@ -452,7 +469,9 @@ public abstract class FineGrainedAccessTest {
         assertTrue(stack.toString(), stack.isEmpty());
         context.leave();
         events.clear();
-        binding.dispose();
+        if (binding != null) {
+            binding.dispose();
+        }
     }
 
     @Before

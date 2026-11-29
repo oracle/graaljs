@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,9 +43,15 @@ package com.oracle.truffle.js.nodes.module;
 import java.util.Set;
 
 import com.oracle.js.parser.ir.Module;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
+import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
-import com.oracle.truffle.api.profiles.ValueProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.UnexpectedResultException;
+import com.oracle.truffle.api.profiles.InlinedExactClassProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSWriteFrameSlotNode;
 import com.oracle.truffle.js.nodes.control.StatementNode;
@@ -57,37 +63,70 @@ import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
  * Resolves a star import: gets the imported module's namespace object and initializes the local
  * binding (frame slot) with it.
  */
-public class ResolveStarImportNode extends StatementNode {
+public abstract class ResolveStarImportNode extends StatementNode {
 
     private final JSContext context;
     private final Module.ModuleRequest moduleRequest;
-    @Child private JavaScriptNode moduleNode;
+    @Child protected JavaScriptNode moduleNode;
     @Child private JSWriteFrameSlotNode writeLocalNode;
-    private final ValueProfile moduleProfile = ValueProfile.createClassProfile();
 
-    ResolveStarImportNode(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, JSWriteFrameSlotNode writeLocalNode) {
+    protected ResolveStarImportNode(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, JSWriteFrameSlotNode writeLocalNode) {
         this.context = context;
         this.moduleRequest = moduleRequest;
         this.moduleNode = moduleNode;
         this.writeLocalNode = writeLocalNode;
     }
 
+    @NeverDefault
+    public static ResolveStarImportNode create(JSContext context, Module.ModuleRequest moduleRequest) {
+        return ResolveStarImportNodeGen.create(context, null, moduleRequest, null);
+    }
+
     public static StatementNode create(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, JSWriteFrameSlotNode writeLocalNode) {
-        return new ResolveStarImportNode(context, moduleNode, moduleRequest, writeLocalNode);
+        return ResolveStarImportNodeGen.create(context, moduleNode, moduleRequest, writeLocalNode);
+    }
+
+    public abstract Object execute(JSModuleRecord referrer, @SuppressWarnings("hiding") Module.ModuleRequest moduleRequest);
+
+    @Specialization
+    public static Object doResolve(JSModuleRecord referrer, Module.ModuleRequest moduleRequest,
+                    @Bind Node node,
+                    @Cached InlinedExactClassProfile moduleProfile) {
+        AbstractModuleRecord importedModule = moduleProfile.profile(node, referrer.getImportedModule(moduleRequest));
+        return importedModule.getModuleNamespace(moduleRequest.phase());
     }
 
     @Override
-    public Object execute(VirtualFrame frame) {
+    public final Object execute(VirtualFrame frame) {
         JSModuleRecord referrer = (JSModuleRecord) moduleNode.execute(frame);
-        // Let importedModule be GetImportedModule(module, in.[[ModuleRequest]]).
-        AbstractModuleRecord importedModule = moduleProfile.profile(referrer.getImportedModule(moduleRequest));
-        // If in.[[ImportName]] is namespace-object, then
-        // Let namespace be GetModuleNamespace(importedModule)
-        var namespace = importedModule.getModuleNamespace(moduleRequest.phase());
-        // envRec.CreateImmutableBinding(in.[[LocalName]], true).
-        // Call envRec.InitializeBinding(in.[[LocalName]], namespace).
-        writeLocalNode.executeWrite(frame, namespace);
-        return EMPTY;
+        Object namespace = execute(referrer, moduleRequest);
+        if (writeLocalNode != null) {
+            // envRec.CreateImmutableBinding(in.[[LocalName]], true).
+            // Call envRec.InitializeBinding(in.[[LocalName]], namespace).
+            writeLocalNode.executeWrite(frame, namespace);
+            return EMPTY;
+        }
+        return namespace;
+    }
+
+    @Override
+    public final int executeInt(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeInt(frame);
+    }
+
+    @Override
+    public final double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeDouble(frame);
+    }
+
+    @Override
+    public final boolean executeBoolean(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeBoolean(frame);
+    }
+
+    @Override
+    public final void executeVoid(VirtualFrame frame) {
+        super.executeVoid(frame);
     }
 
     @Override

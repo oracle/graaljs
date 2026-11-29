@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,6 +42,7 @@ package com.oracle.truffle.js.test.instrumentation;
 
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -94,13 +95,14 @@ public class ScopeInstrumentTest {
 
     @Test
     public void testDefaultScope() throws Throwable {
-        Source source = Source.create(ID, "" +
-                        "function testFunction() {\n" +
-                        "  var a = 10;\n" +
-                        "  var b = 20;\n" +
-                        "  return a + b;\n" +
-                        "}\n" +
-                        "testFunction();\n");
+        Source source = Source.create(ID, """
+                        function testFunction() {
+                          var a = 10;
+                          var b = 20;
+                          return a + b;
+                        }
+                        testFunction();
+                        """);
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.StatementTag.class).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
@@ -111,11 +113,12 @@ public class ScopeInstrumentTest {
 
     @Test
     public void testParams() throws Throwable {
-        Source source = Source.create(ID, "" +
-                        "function testParams(a, [b, c], d = 9) {\n" +
-                        "   return a + b + c + d;\n" +
-                        "}\n" +
-                        "testParams(4, [7, 6, 2]);\n");
+        Source source = Source.create(ID, """
+                        function testParams(a, [b, c], d = 9) {
+                           return a + b + c + d;
+                        }
+                        testParams(4, [7, 6, 2]);
+                        """);
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("testParams"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
@@ -143,12 +146,41 @@ public class ScopeInstrumentTest {
     }
 
     @Test
+    public void testEnclosingScope() throws Throwable {
+        Source source = Source.create(ID, """
+                        function outer(x) {
+                          let y = 20;
+                          const fixed = 30;
+                          return function inner(z) { return x + y + fixed + z; };
+                        }
+                        outer(10)(4);
+                        """);
+
+        TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("inner"::equals).build();
+        ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
+        TestJSScopeInstrument.instance.setTester((env, node, frame) -> {
+            Object scope = findLocalScope(node, frame);
+            assertEquals(4, INTEROP.readMember(scope, "z"));
+            assertEquals(10, INTEROP.readMember(scope, "x"));
+            assertEquals(20, INTEROP.readMember(scope, "y"));
+            assertEquals(30, INTEROP.readMember(scope, "fixed"));
+            assertTrue(INTEROP.isMemberModifiable(scope, "x"));
+            assertFalse(INTEROP.isMemberModifiable(scope, "fixed"));
+            INTEROP.writeMember(scope, "x", 11);
+            assertEquals(11, INTEROP.readMember(scope, "x"));
+        });
+        context.eval(source);
+        TestJSScopeInstrument.instance.checkSuccess(1);
+    }
+
+    @Test
     public void testParamsSourceLocation() throws Throwable {
-        Source source = Source.create(ID, "" +
-                        "function testParams(a, [b, c], d = 9) {\n" +
-                        "   return a + b + c + d;\n" +
-                        "}\n" +
-                        "testParams(4, [7, 6, 2]);\n");
+        Source source = Source.create(ID, """
+                        function testParams(a, [b, c], d = 9) {
+                           return a + b + c + d;
+                        }
+                        testParams(4, [7, 6, 2]);
+                        """);
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("testParams"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));
@@ -175,14 +207,15 @@ public class ScopeInstrumentTest {
 
     @Test
     public void testVariableSourceLocation() throws Throwable {
-        Source source = Source.create(ID, "" +
-                        "function testFunction() {\n" +
-                        "  var a = 10;\n" +
-                        "  let b = 20;\n" +
-                        "  const c = 30\n" +
-                        "  return a + b + c;\n" +
-                        "}\n" +
-                        "testFunction();\n");
+        Source source = Source.create(ID, """
+                        function testFunction() {
+                          var a = 10;
+                          let b = 20;
+                          const c = 30
+                          return a + b + c;
+                        }
+                        testFunction();
+                        """);
 
         TestJSScopeInstrument.filter = SourceSectionFilter.newBuilder().tagIs(StandardTags.RootBodyTag.class).rootNameIs("testFunction"::equals).build();
         ensureCreated(context.getEngine().getInstruments().get("TestJSScopeInstrument"));

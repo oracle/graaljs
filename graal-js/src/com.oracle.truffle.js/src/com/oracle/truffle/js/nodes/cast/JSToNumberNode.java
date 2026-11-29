@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,12 +43,15 @@ package com.oracle.truffle.js.nodes.cast;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -63,6 +66,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 /**
  * This implements the abstract operation ToNumber.
  */
+@OperationProxy.Proxyable
 @GenerateUncached
 public abstract class JSToNumberNode extends JavaScriptBaseNode {
 
@@ -85,32 +89,32 @@ public abstract class JSToNumberNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    protected static int doInteger(int value) {
+    public static int doInteger(int value) {
         return value;
     }
 
     @Specialization
-    protected static int doBoolean(boolean value) {
+    public static int doBoolean(boolean value) {
         return JSRuntime.booleanToNumber(value);
     }
 
     @Specialization
-    protected static double doDouble(double value) {
+    public static double doDouble(double value) {
         return value;
     }
 
     @Specialization(guards = "isJSNull(value)")
-    protected static int doNull(@SuppressWarnings("unused") Object value) {
+    public static int doNull(@SuppressWarnings("unused") Object value) {
         return 0;
     }
 
     @Specialization(guards = "isUndefined(value)")
-    protected static double doUndefined(@SuppressWarnings("unused") Object value) {
+    public static double doUndefined(@SuppressWarnings("unused") Object value) {
         return Double.NaN;
     }
 
     @Specialization
-    protected Number doString(TruffleString value,
+    public static Number doString(TruffleString value,
                     @Cached JSStringToNumberNode stringToNumberNode) {
         double doubleValue = stringToNumberNode.execute(value);
         return JSRuntime.doubleToNarrowestNumber(doubleValue);
@@ -118,35 +122,35 @@ public abstract class JSToNumberNode extends JavaScriptBaseNode {
 
     @InliningCutoff
     @Specialization
-    protected Number doJSObject(JSObject value,
+    public static Number doJSObject(JSObject value,
                     @Shared @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Shared @Cached JSToNumberNode toNumberNode) {
         return toNumberNode.executeNumber(toPrimitiveNode.executeHintNumber(value));
     }
 
     @Specialization
-    protected final Number doSymbol(@SuppressWarnings("unused") Symbol value) {
-        throw Errors.createTypeErrorCannotConvertToNumber("a Symbol value", this);
+    public static Number doSymbol(@SuppressWarnings("unused") Symbol value, @Bind Node node) {
+        throw Errors.createTypeErrorCannotConvertToNumber("a Symbol value", node);
     }
 
     @Specialization(guards = "!value.isForeign()")
-    protected final Number doBigInt(@SuppressWarnings("unused") BigInt value) {
-        throw Errors.createTypeErrorCannotConvertToNumber("a BigInt value", this);
+    public static Number doBigInt(@SuppressWarnings("unused") BigInt value, @Bind Node node) {
+        throw Errors.createTypeErrorCannotConvertToNumber("a BigInt value", node);
     }
 
     @Specialization(guards = "value.isForeign()")
-    protected static Number doForeignBigInt(BigInt value) {
+    public static Number doForeignBigInt(BigInt value) {
         return value.doubleValue();
     }
 
     @Specialization
-    protected static double doLong(long value) {
+    public static double doLong(long value) {
         return value;
     }
 
     @InliningCutoff
     @Specialization(guards = "isJSObject(value) || isForeignObject(value)", replaces = "doJSObject")
-    protected Number doJSOrForeignObject(Object value,
+    public static Number doJSOrForeignObject(Object value,
                     @Shared @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Shared @Cached JSToNumberNode toNumberNode) {
         return toNumberNode.executeNumber(toPrimitiveNode.executeHintNumber(value));
@@ -159,7 +163,7 @@ public abstract class JSToNumberNode extends JavaScriptBaseNode {
         }
 
         @Specialization
-        protected static Object doDefault(Object value,
+        public static Object doDefault(Object value,
                         @Cached JSToNumberNode toNumberNode) {
             return toNumberNode.executeNumber(value);
         }

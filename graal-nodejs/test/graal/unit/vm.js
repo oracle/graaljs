@@ -97,6 +97,21 @@ describe('vm', function () {
             'abc'
         );
     });
+    it('should compile user code whose filename matches a core module', function () {
+        // A node: filename is user-controlled metadata, not proof that the source is a builtin.
+        // Both default and explicit parsing contexts must compile the supplied body, honoring
+        // parameters, context extensions, and syntax errors instead of reusing a builtin snapshot.
+        for (const parsingContext of [undefined, vm.createContext({})]) {
+            const options = {parsingContext, filename: 'node:assert'};
+            const fn = vm.compileFunction('return value', ['value'], options);
+            assert.strictEqual(fn(42), 42);
+            const extended = vm.compileFunction('return value', [], {
+                ...options, contextExtensions: [{value: 43}]
+            });
+            assert.strictEqual(extended(), 43);
+            assert.throws(() => vm.compileFunction('!', [], options), {name: 'SyntaxError'});
+        }
+    });
     it('should restore the current realm after execution is terminated', function () {
         var context = vm.createContext({});
         assert.throws(function () {

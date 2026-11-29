@@ -146,6 +146,12 @@ public abstract class DeletePropertyNode extends JSTargetableNode {
         return !(propertyNode.hasSourceSection() && targetNode.hasSourceSection());
     }
 
+    // Keep the receiver out of the DSL's evaluated child inputs.
+    @Override
+    public final Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
+        return executeWithTarget(frame, target);
+    }
+
     @Override
     public final JavaScriptNode getTarget() {
         return targetNode;

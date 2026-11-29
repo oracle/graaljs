@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -61,6 +61,8 @@ import org.junit.Assume;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.RootCallTarget;
+import com.oracle.truffle.api.bytecode.Instruction;
+import com.oracle.truffle.api.bytecode.Instruction.Argument;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.interop.ExceptionType;
 import com.oracle.truffle.api.interop.InteropLibrary;
@@ -70,6 +72,7 @@ import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.ScriptNode;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionExpressionNode;
 import com.oracle.truffle.js.parser.JSParser;
 import com.oracle.truffle.js.runtime.JSContext;
@@ -268,7 +271,25 @@ public class TestHelper implements AutoCloseable {
     }
 
     public ParsedFunction parseFirstFunction(String source) {
-        return new ParsedFunction(findFirstNodeInstance(parse(source).getRootNode(), JSFunctionExpressionNode.class).getFunctionData());
+        RootNode root = parse(source).getRootNode();
+        if (root instanceof JSBytecodeRootNode bytecodeRoot) {
+            for (Instruction instruction : bytecodeRoot.getBytecodeNode().getInstructions()) {
+                for (Argument argument : instruction.getArguments()) {
+                    if (argument.getKind() == Argument.Kind.CONSTANT) {
+                        Object constant = argument.asConstant();
+                        if (constant instanceof JSFunctionData nestedFunction && nestedFunction != bytecodeRoot.getFunctionData()) {
+                            return new ParsedFunction(nestedFunction);
+                        }
+                    }
+                }
+            }
+            throw new AssertionError("no function found in bytecode");
+        }
+        JSFunctionExpressionNode functionNode = findFirstNodeInstance(root, JSFunctionExpressionNode.class);
+        if (functionNode == null) {
+            throw new AssertionError("no function found in AST");
+        }
+        return new ParsedFunction(functionNode.getFunctionData());
     }
 
     private static <T> T findFirstNodeInstance(Node root, Class<T> clazz) {

@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.cast;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.GenerateUncached;
@@ -52,6 +54,7 @@ import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -75,6 +78,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
  * This node implements the behavior of ToInt32. Not to confuse with ToInteger, etc.
  *
  */
+@OperationProxy.Proxyable
 @ImportStatic({JSRuntime.class})
 @GenerateUncached
 public abstract class JSToInt32Node extends JavaScriptBaseNode {
@@ -111,68 +115,70 @@ public abstract class JSToInt32Node extends JavaScriptBaseNode {
     public abstract int executeInt(Object operand);
 
     @Specialization
-    protected int doInteger(int value) {
+    public static int doInteger(int value) {
         return value;
     }
 
     @Specialization
-    protected int doSafeInteger(SafeInteger value) {
+    public static int doSafeInteger(SafeInteger value) {
         return value.intValue();
     }
 
     @Specialization
-    protected int doBoolean(boolean value) {
+    public static int doBoolean(boolean value) {
         return JSRuntime.booleanToNumber(value);
     }
 
     @Specialization(guards = "isSafeInteger(value)")
-    protected static int doLong(long value) {
+    public static int doLong(long value) {
         return (int) value;
     }
 
     @Specialization(guards = "!isSafeInteger(value)")
-    protected static int doLongNotSafeInteger(long value) {
+    public static int doLongNotSafeInteger(long value) {
         return JSRuntime.toInt32(value);
     }
 
     @Specialization(guards = "isDoubleInLongCastRange(value)")
-    protected int doDoubleAsLong(double value) {
+    public static int doDoubleAsLong(double value) {
         return (int) (long) value;
     }
 
     @Specialization(guards = "!isDoubleInLongCastRange(value)")
-    protected int doDouble(double value) {
+    public static int doDouble(double value) {
         return JSRuntime.toInt32(value);
     }
 
     @Specialization(guards = "isUndefined(value)")
-    protected int doUndefined(@SuppressWarnings("unused") Object value) {
+    public static int doUndefined(@SuppressWarnings("unused") Object value) {
         return 0; // toNumber() returns NaN, but toInteger() converts that
     }
 
     @Specialization(guards = "isJSNull(value)")
-    protected int doNull(@SuppressWarnings("unused") Object value) {
+    public static int doNull(@SuppressWarnings("unused") Object value) {
         return 0;
     }
 
     @Specialization
-    protected int doString(TruffleString value,
+    public static int doString(TruffleString value,
                     @Cached JSStringToNumberNode stringToNumberNode) {
         return doubleToInt32(stringToNumberNode.execute(value));
     }
 
     @Specialization
-    protected final int doSymbol(@SuppressWarnings("unused") Symbol value) {
-        throw Errors.createTypeErrorCannotConvertToNumber("a Symbol value", this);
+    public static int doSymbol(@SuppressWarnings("unused") Symbol value,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorCannotConvertToNumber("a Symbol value", node);
     }
 
     @Specialization
-    protected int doBigInt(@SuppressWarnings("unused") BigInt value) {
-        throw Errors.createTypeErrorCannotConvertBigIntToNumber(this);
+    public static int doBigInt(@SuppressWarnings("unused") BigInt value,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorCannotConvertBigIntToNumber(node);
     }
 
     @Specialization
-    protected int doJSObject(JSObject value,
+    public static int doJSObject(JSObject value,
                     @Cached JSToDoubleNode toDoubleNode) {
         return doubleToInt32(toDoubleNode.executeDouble(value));
     }
@@ -186,7 +192,7 @@ public abstract class JSToInt32Node extends JavaScriptBaseNode {
 
     @InliningCutoff
     @Specialization(guards = "isForeignObject(object)")
-    protected static int doForeignObject(Object object,
+    public static int doForeignObject(Object object,
                     @Cached JSToPrimitiveNode toPrimitiveNode,
                     @Cached JSToInt32Node toInt32Node) {
         return toInt32Node.executeInt(toPrimitiveNode.executeHintNumber(object));

@@ -67,9 +67,14 @@ import com.oracle.truffle.js.nodes.access.ScopeFrameNode;
 import com.oracle.truffle.js.nodes.access.WriteElementNode;
 import com.oracle.truffle.js.nodes.access.WriteNode;
 import com.oracle.truffle.js.nodes.access.WritePropertyNode;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNodeGen;
+import com.oracle.truffle.js.parser.BytecodeFactory;
+import com.oracle.truffle.js.parser.ParseResult;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
+import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.Pair;
@@ -81,6 +86,7 @@ public abstract class Environment {
     private final boolean strictMode;
     protected final NodeFactory factory;
     protected final JSContext context;
+    protected final BytecodeFactory bytecodeFactory = BytecodeFactory.getDefaultInstance();
 
     public Environment(Environment parent, NodeFactory factory, JSContext context) {
         this(parent, factory, context, parent != null && parent.isStrictMode());
@@ -173,6 +179,10 @@ public abstract class Environment {
 
     public final JavaScriptNode createLocal(JSFrameSlot frameSlot, int frameLevel, int scopeLevel) {
         return factory.createReadFrameSlot(frameSlot, factory.createScopeFrame(frameLevel, scopeLevel, getBlockScopeSlot(frameLevel, scopeLevel)), false);
+    }
+
+    public final ParseResult.Expr emitLoadLocal(JSFrameSlot frameSlot, int frameLevel, int scopeLevel) {
+        return bytecodeFactory.createReadFrameSlot(frameSlot, bytecodeFactory.createScopeFrame(frameLevel, scopeLevel, getBlockScopeSlot(frameLevel, scopeLevel)), false);
     }
 
     public final VarRef findInternalSlot(Object name) {
@@ -406,30 +416,49 @@ public abstract class Environment {
     }
 
     public VarRef createTempVar() {
-        JSFrameSlot var = declareTempVar("tmp");
+        return createTempVar("tmp");
+    }
+
+    public VarRef createTempVar(String desc) {
+        JSFrameSlot var = declareTempVar(desc);
         return findTempVar(var);
     }
 
-    public VarRef findTempVar(JSFrameSlot var) {
-        return new VarRef(var.getIdentifier()) {
+    public VarRef findTempVar(JSFrameSlot frameSlot) {
+        return new VarRef(frameSlot.getIdentifier()) {
 
             @Override
             public JSFrameSlot getFrameSlot() {
-                return var;
+                return frameSlot;
             }
 
             @Override
             public JavaScriptNode createReadNode() {
-                return factory.createReadCurrentFrameSlot(var);
+                return factory.createReadCurrentFrameSlot(frameSlot);
             }
 
             @Override
             public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
-                return factory.createWriteCurrentFrameSlot(var, rhs);
+                return factory.createWriteCurrentFrameSlot(frameSlot, rhs);
             }
 
             @Override
             public JavaScriptNode createDeleteNode() {
+                throw Errors.shouldNotReachHere();
+            }
+
+            @Override
+            public ParseResult.Expr emitRead() {
+                return bytecodeFactory.createReadCurrentFrameSlot(frameSlot);
+            }
+
+            @Override
+            public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+                return bytecodeFactory.createWriteCurrentFrameSlot(frameSlot, rhs);
+            }
+
+            @Override
+            public ParseResult.Expr emitDelete() {
                 throw Errors.shouldNotReachHere();
             }
         };
@@ -537,7 +566,19 @@ public abstract class Environment {
 
         public abstract JavaScriptNode createReadNode();
 
+        public abstract ParseResult.Expr emitRead();
+
+        public ParseResult.Expr emitReadForCall() {
+            return emitRead();
+        }
+
+        public ParseResult.Reference emitReference() {
+            return null;
+        }
+
         public abstract JavaScriptNode createWriteNode(JavaScriptNode rhs);
+
+        public abstract ParseResult.Expr emitWrite(ParseResult.Expr rhs);
 
         public boolean isFunctionLocal() {
             return false;
@@ -566,11 +607,21 @@ public abstract class Environment {
 
         public abstract JavaScriptNode createDeleteNode();
 
+        public abstract ParseResult.Expr emitDelete();
+
         public Pair<Supplier<JavaScriptNode>, UnaryOperator<JavaScriptNode>> createCompoundAssignNode() {
             return new Pair<>(this::createReadNode, this::createWriteNode);
         }
 
+        public Pair<Supplier<ParseResult.Expr>, UnaryOperator<ParseResult.Expr>> emitCompoundAssign() {
+            return new Pair<>(this::emitRead, this::emitWrite);
+        }
+
         public VarRef withTDZCheck() {
+            return withTDZCheck(true);
+        }
+
+        public VarRef withTDZCheck(@SuppressWarnings("unused") boolean checkTDZ) {
             return this;
         }
 
@@ -587,6 +638,10 @@ public abstract class Environment {
          */
         public JavaScriptNode createTDZCheckNode() {
             return hasTDZCheck() ? createReadNode() : null;
+        }
+
+        public ParseResult.Expr emitTDZCheck() {
+            return hasTDZCheck() ? emitRead() : null;
         }
 
         public boolean hasBeenDeclared() {
@@ -643,11 +698,20 @@ public abstract class Environment {
             return factory.createConstantBoolean(false);
         }
 
+        @Override
+        public ParseResult.Expr emitDelete() {
+            return bytecodeFactory.createConstantBoolean(false);
+        }
+
         public ScopeFrameNode createScopeFrameNode() {
             return factory.createScopeFrame(frameLevel, getEffectiveScopeLevel(), getBlockScopeSlot());
         }
 
-        private JSFrameSlot getBlockScopeSlot() {
+        public BytecodeFactory.LoadScopeFrame emitLoadScopeFrame() {
+            return bytecodeFactory.createScopeFrame(frameLevel, getEffectiveScopeLevel(), getBlockScopeSlot());
+        }
+
+        public JSFrameSlot getBlockScopeSlot() {
             if (frameLevel != 0) {
                 // block scope slot is only needed for function-local accesses
                 return null;
@@ -708,16 +772,35 @@ public abstract class Environment {
         }
 
         @Override
+        public ParseResult.Expr emitTDZCheck() {
+            return checkTDZ ? bytecodeFactory.createReadFrameSlot(frameSlot, emitLoadScopeFrame(), true) : null;
+        }
+
+        @Override
         public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
             return factory.createWriteFrameSlot(frameSlot, createScopeFrameNode(), rhs, checkTDZ);
         }
 
         @Override
-        public VarRef withTDZCheck() {
-            if (this.checkTDZ || !JSFrameUtil.hasTemporalDeadZone(frameSlot)) {
+        public VarRef withTDZCheck(@SuppressWarnings("hiding") boolean checkTDZ) {
+            if (this.checkTDZ == checkTDZ || !JSFrameUtil.hasTemporalDeadZone(frameSlot)) {
                 return this;
             }
-            return new FrameSlotVarRef(frameSlot, scopeLevel, frameLevel, name, resolvedEnv, true);
+            return new FrameSlotVarRef(frameSlot, scopeLevel, frameLevel, name, resolvedEnv, checkTDZ);
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            ParseResult.Expr readNode = bytecodeFactory.createReadFrameSlot(frameSlot, emitLoadScopeFrame(), checkTDZ);
+            if (JSFrameUtil.isImportBinding(frameSlot)) {
+                return bytecodeFactory.createReadImportBinding(readNode);
+            }
+            return readNode;
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            return bytecodeFactory.createWriteFrameSlot(frameSlot, emitLoadScopeFrame(), rhs, checkTDZ);
         }
 
         @Override
@@ -751,6 +834,16 @@ public abstract class Environment {
         public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
             return factory.createWriteConstantVariable(rhs, isStrictMode(), getName());
         }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            return bytecodeFactory.createAccessCallee(frameLevel);
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            return bytecodeFactory.createWriteConstantVariable(rhs, isStrictMode(), getName());
+        }
     }
 
     private final class ArgumentsVarRef extends AbstractArgumentsVarRef {
@@ -779,6 +872,16 @@ public abstract class Environment {
         public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
             assert !resolvedEnv.function().isDirectArgumentsAccess();
             return factory.createWriteFrameSlot(frameSlot, createScopeFrameNode(), rhs);
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            return bytecodeFactory.createReadFrameSlot(frameSlot, emitLoadScopeFrame());
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            return bytecodeFactory.createWriteFrameSlot(frameSlot, emitLoadScopeFrame(), rhs);
         }
 
         @Override
@@ -819,6 +922,18 @@ public abstract class Environment {
             WriteElementNode writeArgumentsObjectElement = factory.createWriteElementNode(argumentsObject.createReadNode(), factory.createConstantInteger(parameterIndex), null, context, false);
             JSWriteFrameSlotNode writeUnconnectedArgument = factory.createWriteFrameSlot(frameSlot, createScopeFrameNode(), null);
             return factory.createGuardDisconnectedArgumentWrite(parameterIndex, writeArgumentsObjectElement, argumentsObject.createReadNode(), rhs, writeUnconnectedArgument, frameSlot);
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            VarRef argumentsObject = findArgumentsObject();
+            return bytecodeFactory.createGuardDisconnectedArgumentRead(parameterIndex, argumentsObject.emitRead(), frameSlot, emitLoadScopeFrame());
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            VarRef argumentsObject = findArgumentsObject();
+            return bytecodeFactory.createGuardDisconnectedArgumentWrite(parameterIndex, argumentsObject.emitRead(), rhs, frameSlot, emitLoadScopeFrame());
         }
     }
 
@@ -876,6 +991,32 @@ public abstract class Environment {
                 return new GlobalVarRef(getName(), required);
             }
             return this;
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            if (name.equals(Undefined.NAME)) {
+                return bytecodeFactory.createConstantUndefined();
+            }
+            return bytecodeFactory.createReadGlobalProperty(context, getName(), required);
+        }
+
+        @Override
+        public ParseResult.Expr emitReadForCall() {
+            if (name.equals(Undefined.NAME)) {
+                return bytecodeFactory.createConstantUndefined();
+            }
+            return bytecodeFactory.createReadGlobalPropertyForCall(context, getName(), required);
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            return bytecodeFactory.createWriteGlobalProperty(getName(), rhs, isStrictMode(), required);
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            return bytecodeFactory.createDeleteProperty(bytecodeFactory.createGlobalObject(), bytecodeFactory.createConstantString(getName()), isStrictMode());
         }
     }
 
@@ -953,9 +1094,9 @@ public abstract class Environment {
         }
 
         @Override
-        public VarRef withTDZCheck() {
-            if (!this.checkTDZ) {
-                return new GlobalLexVarRef(name, isConst, globalEnv, required, true);
+        public VarRef withTDZCheck(@SuppressWarnings("hiding") boolean checkTDZ) {
+            if (this.checkTDZ != checkTDZ) {
+                return new GlobalLexVarRef(name, isConst, globalEnv, required, checkTDZ);
             }
             return this;
         }
@@ -973,6 +1114,21 @@ public abstract class Environment {
         @Override
         public void setHasBeenDeclared(boolean declared) {
             globalEnv.setHasBeenDeclared((TruffleString) name, declared);
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            return bytecodeFactory.createReadLexicalGlobal(getName(), checkTDZ, required);
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            return bytecodeFactory.createWriteLexicalGlobal(getName(), rhs, checkTDZ, required);
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            return bytecodeFactory.createConstantBoolean(false);
         }
     }
 
@@ -1006,6 +1162,15 @@ public abstract class Environment {
                 return factory.createWriteConstantVariable(rhs, true, getName(), tdzCheck);
             }
             return wrappee.createWriteNode(rhs);
+        }
+
+        protected final ParseResult.Expr emitWriteDelegate(ParseResult.Expr rhs) {
+            if (wrappee.isConst()) {
+                ParseResult.Expr tdzCheck = wrappee.emitTDZCheck();
+                ParseResult.Expr rhsWithTDZCheck = tdzCheck != null ? rhs.andThen(tdzCheck) : rhs;
+                return bytecodeFactory.createWriteConstantVariable(rhsWithTDZCheck, true, getName());
+            }
+            return wrappee.emitWrite(rhs);
         }
 
         @Override
@@ -1049,8 +1214,8 @@ public abstract class Environment {
         }
 
         @Override
-        public VarRef withTDZCheck() {
-            return new WrappedGlobalVarRef(name, wrappee.withTDZCheck());
+        public VarRef withTDZCheck(boolean withTDZCheck) {
+            return new WrappedGlobalVarRef(name, wrappee.withTDZCheck(withTDZCheck));
         }
 
         @Override
@@ -1063,6 +1228,72 @@ public abstract class Environment {
             JavaScriptNode globalScope = factory.createGlobalScope(context);
             return factory.createGlobalVarWrapper(getName(), delegateNode, globalScope, scopeAccessNode);
         }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            ParseResult.Expr wrappeeRead = wrappee.emitRead();
+            return b -> {
+                b.beginConditional();
+                b.emitHasLexicalGlobalBinding(getName());
+                b.emitGetLexicalGlobalBinding(getName(), true, hasTDZCheck());
+                wrappeeRead.accept(b);
+                b.endConditional();
+            };
+        }
+
+        @Override
+        public ParseResult.Expr emitReadForCall() {
+            ParseResult.Expr wrappeeRead = wrappee.emitReadForCall();
+            return b -> {
+                b.beginConditional();
+                b.emitHasLexicalGlobalBinding(getName());
+                b.emitGetLexicalGlobalBinding(getName(), true, hasTDZCheck());
+                wrappeeRead.accept(b);
+                b.endConditional();
+            };
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            ParseResult.Expr lexicalExistsBeforeRhs = b -> {
+                b.beginHasProperty(getName());
+                b.emitGetGlobalScope();
+                b.endHasProperty();
+            };
+            ParseResult.Expr lexicalWrite = bytecodeFactory.createCheckedWriteLexicalGlobal(getName(), rhs, true);
+            ParseResult.Expr wrappeeWrite = wrappee.emitWrite(rhs);
+            return new ParseResult.Expr() {
+                @Override
+                public void accept(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginConditional();
+                    lexicalExistsBeforeRhs.accept(b);
+                    lexicalWrite.accept(b);
+                    wrappeeWrite.accept(b);
+                    b.endConditional();
+                }
+
+                @Override
+                public void acceptVoid(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginIfThenElse();
+                    lexicalExistsBeforeRhs.accept(b);
+                    lexicalWrite.acceptVoid(b);
+                    wrappeeWrite.acceptVoid(b);
+                    b.endIfThenElse();
+                }
+            };
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            ParseResult.Expr wrappeeDelete = wrappee.emitDelete();
+            return b -> {
+                b.beginConditional();
+                b.emitHasLexicalGlobalBinding(getName());
+                bytecodeFactory.createConstantBoolean(false).accept(b);
+                wrappeeDelete.accept(b);
+                b.endConditional();
+            };
+        }
     }
 
     class WrappedEvalVarRef extends WrappedVarRef {
@@ -1074,8 +1305,8 @@ public abstract class Environment {
         }
 
         @Override
-        public VarRef withTDZCheck() {
-            return new WrappedEvalVarRef(name, wrappee.withTDZCheck(), dynamicScopeRef);
+        public VarRef withTDZCheck(boolean withTDZCheck) {
+            return new WrappedEvalVarRef(name, wrappee.withTDZCheck(withTDZCheck), dynamicScopeRef);
         }
 
         @Override
@@ -1088,6 +1319,72 @@ public abstract class Environment {
             JavaScriptNode dynamicScopeNode = dynamicScopeRef.createReadNode();
             return new EvalVariableNode(context, getName(), delegateNode, dynamicScopeNode, scopeAccessNode);
         }
+
+        private void emitIsNotShadowedByEval(JSBytecodeRootNodeGen.Builder b) {
+            // IsUndefined and Not both produce booleans; no truthiness conversion is needed.
+            b.beginPrimitiveBoolOr();
+            b.beginIsUndefined();
+            dynamicScopeRef.emitRead().accept(b);
+            b.endIsUndefined();
+            b.beginNot();
+            b.beginHasProperty(getName());
+            dynamicScopeRef.emitRead().accept(b);
+            b.endHasProperty();
+            b.endNot();
+            b.endPrimitiveBoolOr();
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            ParseResult.Expr wrappeeRead = wrappee.emitRead();
+            return b -> {
+                b.beginConditional();
+                // if (dynamicScope === undefined || !HasProperty(dynamicScope, name))
+                emitIsNotShadowedByEval(b);
+                // then
+                wrappeeRead.accept(b);
+                // else
+                b.beginGetProperty(getName());
+                dynamicScopeRef.emitRead().accept(b);
+                b.endGetProperty();
+                b.endConditional();
+            };
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            ParseResult.Expr wrappeeWrite = emitWriteDelegate(rhs);
+            return b -> {
+                b.beginConditional();
+                // if (dynamicScope === undefined || !HasProperty(dynamicScope, name))
+                emitIsNotShadowedByEval(b);
+                // then
+                wrappeeWrite.accept(b);
+                // else
+                b.beginSetProperty(getName(), isStrictMode());
+                dynamicScopeRef.emitRead().accept(b);
+                rhs.accept(b);
+                b.endSetProperty();
+                b.endConditional();
+            };
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            ParseResult.Expr wrappeeDelete = wrappee.emitDelete();
+            return b -> {
+                b.beginConditional();
+                // if (dynamicScope === undefined || !HasProperty(dynamicScope, name))
+                emitIsNotShadowedByEval(b);
+                // then
+                wrappeeDelete.accept(b);
+                // else
+                b.beginDeleteFixedProperty(getName(), isStrictMode());
+                dynamicScopeRef.emitRead().accept(b);
+                b.endDeleteFixedProperty();
+                b.endConditional();
+            };
+        }
     }
 
     class WrappedWithVarRef extends WrappedVarRef {
@@ -1099,8 +1396,8 @@ public abstract class Environment {
         }
 
         @Override
-        public VarRef withTDZCheck() {
-            return new WrappedWithVarRef(name, wrappee.withTDZCheck(), withObjVarRef);
+        public VarRef withTDZCheck(boolean withTDZCheck) {
+            return new WrappedWithVarRef(name, wrappee.withTDZCheck(withTDZCheck), withObjVarRef);
         }
 
         @Override
@@ -1123,6 +1420,49 @@ public abstract class Environment {
         }
 
         @Override
+        public ParseResult.Expr emitRead() {
+            VarRef withTargetTempVar = Environment.this.createTempVar();
+            return withTargetTempVar.emitWrite(emitWithTarget()).andThen(emitReadResolved(withTargetTempVar, wrappee.emitRead()));
+        }
+
+        @Override
+        public ParseResult.Reference emitReference() {
+            return new ParseResult.Reference(emitWithTarget(), receiver -> emitReadResolved(receiver, wrappee.emitRead()));
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            VarRef withTargetTempVar = Environment.this.createTempVar();
+            VarRef rhsTempVar = Environment.this.createTempVar();
+            // The fallback may resolve another dynamic scope, so leave its RHS unevaluated.
+            ParseResult.Expr defaultWrite = emitWriteDelegate(rhs);
+            return emitWriteResolved(withTargetTempVar, true, rhs, rhsTempVar, defaultWrite);
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            VarRef withTargetTempVar = Environment.this.createTempVar();
+            return withTargetTempVar.emitWrite(emitWithTarget()).andThen(emitDeleteResolved(withTargetTempVar, wrappee.emitDelete()));
+        }
+
+        @Override
+        public Pair<Supplier<ParseResult.Expr>, UnaryOperator<ParseResult.Expr>> emitCompoundAssign() {
+            VarRef withTargetTempVar = Environment.this.createTempVar();
+            Pair<Supplier<ParseResult.Expr>, UnaryOperator<ParseResult.Expr>> suppliers = wrappee.emitCompoundAssign();
+            Supplier<ParseResult.Expr> innerReadSupplier = suppliers.getFirst();
+            UnaryOperator<ParseResult.Expr> innerWriteSupplier = suppliers.getSecond();
+            Supplier<ParseResult.Expr> readSupplier = () -> withTargetTempVar.emitWrite(emitWithTarget()).andThen(emitReadResolved(withTargetTempVar, innerReadSupplier.get()));
+            UnaryOperator<ParseResult.Expr> writeSupplier = (rhs) -> {
+                VarRef rhsTempVar = Environment.this.createTempVar();
+                ParseResult.Expr defaultWrite = wrappee.isConst()
+                                ? emitWriteDelegate(rhsTempVar.emitRead())
+                                : innerWriteSupplier.apply(rhsTempVar.emitRead());
+                return emitWriteResolved(withTargetTempVar, false, rhs, rhsTempVar, defaultWrite);
+            };
+            return new Pair<>(readSupplier, writeSupplier);
+        }
+
+        @Override
         public Pair<Supplier<JavaScriptNode>, UnaryOperator<JavaScriptNode>> createCompoundAssignNode() {
             // Use temp var to ensure unscopables check is evaluated only once.
             VarRef withTargetTempVar = Environment.this.createTempVar();
@@ -1140,6 +1480,162 @@ public abstract class Environment {
                 return factory.createWithVarWrapper(context, getName(), isStrictMode(), withTarget, writeWithProperty, innerWriteSupplier.apply(rhs));
             };
             return new Pair<>(readSupplier, writeSupplier);
+        }
+
+        private ParseResult.Expr emitWithTarget() {
+            return bytecodeFactory.createWithTarget(getName(), withObjVarRef.emitRead());
+        }
+
+        private ParseResult.Expr emitReadResolved(VarRef withTargetTempVar, ParseResult.Expr defaultRead) {
+            return emitReadResolved(withTargetTempVar.emitRead(), defaultRead);
+        }
+
+        private ParseResult.Expr emitReadResolved(ParseResult.Expr withTarget, ParseResult.Expr defaultRead) {
+            ParseResult.Expr missingBinding = isStrictMode() ? createMissingWithBindingReferenceError() : bytecodeFactory.createConstantUndefined();
+            return b -> {
+                b.beginConditional();
+                b.beginIsUndefined();
+                withTarget.accept(b);
+                b.endIsUndefined();
+                defaultRead.accept(b);
+                if (context.isOptionNashornCompatibilityMode()) {
+                    b.beginGetProperty(getName());
+                    withTarget.accept(b);
+                    b.endGetProperty();
+                } else {
+                    b.beginConditional();
+                    b.beginHasProperty(getName());
+                    withTarget.accept(b);
+                    b.endHasProperty();
+                    b.beginGetProperty(getName());
+                    withTarget.accept(b);
+                    b.endGetProperty();
+                    missingBinding.accept(b);
+                    b.endConditional();
+                }
+                b.endConditional();
+            };
+        }
+
+        private ParseResult.Expr emitDeleteResolved(VarRef withTargetTempVar, ParseResult.Expr defaultDelete) {
+            return b -> {
+                b.beginConditional();
+                b.beginIsUndefined();
+                withTargetTempVar.emitRead().accept(b);
+                b.endIsUndefined();
+                defaultDelete.accept(b);
+                b.beginDeleteFixedProperty(getName(), isStrictMode());
+                withTargetTempVar.emitRead().accept(b);
+                b.endDeleteFixedProperty();
+                b.endConditional();
+            };
+        }
+
+        private ParseResult.Expr emitWriteResolved(VarRef withTargetTempVar, boolean initializeWithTarget, ParseResult.Expr rhs, VarRef rhsTempVar, ParseResult.Expr defaultWrite) {
+            ParseResult.Expr missingBinding = createMissingWithBindingReferenceError();
+            return new ParseResult.Expr() {
+                @Override
+                public void accept(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginBlock();
+                    if (initializeWithTarget) {
+                        withTargetTempVar.emitWrite(emitWithTarget()).acceptVoid(b);
+                    } else {
+                        rhsTempVar.emitWrite(rhs).acceptVoid(b);
+                    }
+
+                    b.beginConditional();
+                    b.beginIsUndefined();
+                    withTargetTempVar.emitRead().accept(b);
+                    b.endIsUndefined();
+                    defaultWrite.accept(b);
+                    b.beginBlock();
+                    if (initializeWithTarget) {
+                        rhsTempVar.emitWrite(rhs).acceptVoid(b);
+                    }
+                    if (isStrictMode()) {
+                        b.beginConditional();
+                        b.beginHasProperty(getName());
+                        withTargetTempVar.emitRead().accept(b);
+                        b.endHasProperty();
+                        b.beginSetProperty(getName(), true);
+                        withTargetTempVar.emitRead().accept(b);
+                        rhsTempVar.emitRead().accept(b);
+                        b.endSetProperty();
+                        missingBinding.accept(b);
+                        b.endConditional();
+                    } else {
+                        b.beginConditional();
+                        b.beginHasProperty(getName());
+                        withTargetTempVar.emitRead().accept(b);
+                        b.endHasProperty();
+                        b.beginSetProperty(getName(), false);
+                        withTargetTempVar.emitRead().accept(b);
+                        rhsTempVar.emitRead().accept(b);
+                        b.endSetProperty();
+                        b.beginSetProperty(getName(), false);
+                        withTargetTempVar.emitRead().accept(b);
+                        rhsTempVar.emitRead().accept(b);
+                        b.endSetProperty();
+                        b.endConditional();
+                    }
+                    b.endBlock();
+                    b.endConditional();
+                    b.endBlock();
+                }
+
+                @Override
+                public void acceptVoid(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginBlock();
+                    if (initializeWithTarget) {
+                        withTargetTempVar.emitWrite(emitWithTarget()).acceptVoid(b);
+                    } else {
+                        rhsTempVar.emitWrite(rhs).acceptVoid(b);
+                    }
+
+                    b.beginIfThenElse();
+                    b.beginIsUndefined();
+                    withTargetTempVar.emitRead().accept(b);
+                    b.endIsUndefined();
+                    defaultWrite.acceptVoid(b);
+                    b.beginBlock();
+                    if (initializeWithTarget) {
+                        rhsTempVar.emitWrite(rhs).acceptVoid(b);
+                    }
+                    if (isStrictMode()) {
+                        b.beginIfThenElse();
+                        b.beginHasProperty(getName());
+                        withTargetTempVar.emitRead().accept(b);
+                        b.endHasProperty();
+                        b.beginSetProperty(getName(), true);
+                        withTargetTempVar.emitRead().accept(b);
+                        rhsTempVar.emitRead().accept(b);
+                        b.endSetProperty();
+                        missingBinding.acceptVoid(b);
+                        b.endIfThenElse();
+                    } else {
+                        b.beginIfThenElse();
+                        b.beginHasProperty(getName());
+                        withTargetTempVar.emitRead().accept(b);
+                        b.endHasProperty();
+                        b.beginSetProperty(getName(), false);
+                        withTargetTempVar.emitRead().accept(b);
+                        rhsTempVar.emitRead().accept(b);
+                        b.endSetProperty();
+                        b.beginSetProperty(getName(), false);
+                        withTargetTempVar.emitRead().accept(b);
+                        rhsTempVar.emitRead().accept(b);
+                        b.endSetProperty();
+                        b.endIfThenElse();
+                    }
+                    b.endBlock();
+                    b.endIfThenElse();
+                    b.endBlock();
+                }
+            };
+        }
+
+        private ParseResult.Expr createMissingWithBindingReferenceError() {
+            return bytecodeFactory.createThrowError(JSErrorType.ReferenceError, getName().toJavaStringUncached() + " is not defined");
         }
     }
 
@@ -1168,6 +1664,21 @@ public abstract class Environment {
             return factory.createConstantBoolean(false);
         }
 
+        @Override
+        public ParseResult.Expr emitRead() {
+            return emitDebugRead(getName(), frameLevel, bytecodeFactory.createConstantUndefined());
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            return bytecodeFactory.createWriteConstantVariable(rhs, isStrictMode(), getName());
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            return bytecodeFactory.createConstantBoolean(false);
+        }
+
     }
 
     class WrappedDebugVarRef extends WrappedVarRef {
@@ -1180,8 +1691,8 @@ public abstract class Environment {
         }
 
         @Override
-        public VarRef withTDZCheck() {
-            return new WrappedDebugVarRef(name, wrappee.withTDZCheck(), frameLevel);
+        public VarRef withTDZCheck(boolean withTDZCheck) {
+            return new WrappedDebugVarRef(name, wrappee.withTDZCheck(withTDZCheck), frameLevel);
         }
 
         @Override
@@ -1194,6 +1705,85 @@ public abstract class Environment {
             JavaScriptNode debugScope = factory.createDebugScope(context, factory.createAccessCallee(frameLevel - 1));
             return factory.createDebugVarWrapper(getName(), delegateNode, debugScope, scopeAccessNode);
         }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            return emitDebugRead(getName(), frameLevel, wrappee.emitRead());
+        }
+
+        @Override
+        public ParseResult.Expr emitReadForCall() {
+            return emitDebugRead(getName(), frameLevel, wrappee.emitReadForCall());
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
+            ParseResult.Expr debugScope = emitDebugScope(frameLevel);
+            ParseResult.Expr hasDebugBinding = emitDebugHasBinding(getName(), debugScope);
+            ParseResult.Expr debugWrite = bytecodeFactory.createWriteProperty(debugScope, getName(), rhs, isStrictMode());
+            ParseResult.Expr defaultWrite = emitWriteDelegate(rhs);
+            return new ParseResult.Expr() {
+                @Override
+                public void accept(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginConditional();
+                    hasDebugBinding.accept(b);
+                    debugWrite.accept(b);
+                    defaultWrite.accept(b);
+                    b.endConditional();
+                }
+
+                @Override
+                public void acceptVoid(JSBytecodeRootNodeGen.Builder b) {
+                    b.beginIfThenElse();
+                    hasDebugBinding.accept(b);
+                    debugWrite.acceptVoid(b);
+                    defaultWrite.acceptVoid(b);
+                    b.endIfThenElse();
+                }
+            };
+        }
+
+        @Override
+        public ParseResult.Expr emitDelete() {
+            ParseResult.Expr debugScope = emitDebugScope(frameLevel);
+            ParseResult.Expr hasDebugBinding = emitDebugHasBinding(getName(), debugScope);
+            ParseResult.Expr debugDelete = bytecodeFactory.createDeleteProperty(debugScope,
+                            bytecodeFactory.createConstantString(getName()), isStrictMode());
+            ParseResult.Expr defaultDelete = wrappee.emitDelete();
+            return b -> {
+                b.beginConditional();
+                hasDebugBinding.accept(b);
+                debugDelete.accept(b);
+                defaultDelete.accept(b);
+                b.endConditional();
+            };
+        }
+    }
+
+    private ParseResult.Expr emitDebugRead(TruffleString name, int frameLevel, ParseResult.Expr defaultRead) {
+        ParseResult.Expr debugScope = emitDebugScope(frameLevel);
+        ParseResult.Expr hasDebugBinding = emitDebugHasBinding(name, debugScope);
+        ParseResult.Expr debugRead = bytecodeFactory.createReadProperty(context, debugScope, name);
+        return b -> {
+            b.beginConditional();
+            hasDebugBinding.accept(b);
+            debugRead.accept(b);
+            defaultRead.accept(b);
+            b.endConditional();
+        };
+    }
+
+    private ParseResult.Expr emitDebugScope(int frameLevel) {
+        assert frameLevel > 0;
+        return bytecodeFactory.createGetHiddenProperty(bytecodeFactory.createAccessCallee(frameLevel - 1), JSFunction.DEBUG_SCOPE_ID);
+    }
+
+    private static ParseResult.Expr emitDebugHasBinding(TruffleString name, ParseResult.Expr debugScope) {
+        return b -> {
+            b.beginHasProperty(name);
+            debugScope.accept(b);
+            b.endHasProperty();
+        };
     }
 
     final class ActiveModuleRef extends AbstractArgumentsVarRef {
@@ -1208,6 +1798,16 @@ public abstract class Environment {
 
         @Override
         public JavaScriptNode createWriteNode(JavaScriptNode rhs) {
+            throw Errors.shouldNotReachHere();
+        }
+
+        @Override
+        public ParseResult.Expr emitRead() {
+            return bytecodeFactory.createAccessFrameArgument(emitLoadScopeFrame(), 0);
+        }
+
+        @Override
+        public ParseResult.Expr emitWrite(ParseResult.Expr rhs) {
             throw Errors.shouldNotReachHere();
         }
     }

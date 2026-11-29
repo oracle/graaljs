@@ -45,6 +45,7 @@ import java.util.Set;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -79,6 +80,7 @@ import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSException;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.JavaScriptRootNode;
 import com.oracle.truffle.js.runtime.Symbol;
@@ -94,6 +96,7 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * ES6, 12.9.4: Runtime Semantics: InstanceofOperator(O, C).
  */
 @ImportStatic({JSConfig.class})
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "instanceof")
 public abstract class InstanceofNode extends JSBinaryNode {
     protected final JSContext context;
@@ -120,16 +123,17 @@ public abstract class InstanceofNode extends JSBinaryNode {
     public abstract boolean executeBoolean(Object left, Object right);
 
     @NeverDefault
-    GetMethodNode createGetMethodHasInstance() {
-        return GetMethodNode.create(context, Symbol.SYMBOL_HAS_INSTANCE);
+    public static GetMethodNode createGetMethodHasInstance(Node node) {
+        return GetMethodNode.create(JSContext.get(node), Symbol.SYMBOL_HAS_INSTANCE);
     }
 
     @SuppressWarnings("truffle-static-method")
     @Specialization(guards = {"isObjectNode.executeBoolean(target)"}, limit = "1")
-    protected boolean doJSObject(Object obj, JSDynamicObject target,
+    public static boolean doJSObject(Object obj, JSDynamicObject target,
                     @Bind Node node,
+                    @Bind JSRealm realm,
                     @Cached @SuppressWarnings("unused") IsJSObjectNode isObjectNode,
-                    @Cached("createGetMethodHasInstance()") GetMethodNode getMethodHasInstanceNode,
+                    @Cached("createGetMethodHasInstance(node)") GetMethodNode getMethodHasInstanceNode,
                     @Cached(inline = true) JSToBooleanNode toBooleanNode,
                     @Cached("createCall()") JSFunctionCallNode callHasInstanceNode,
                     @Cached IsCallableNode isCallableNode,
@@ -140,63 +144,64 @@ public abstract class InstanceofNode extends JSBinaryNode {
             // Fall back to default instanceof semantics (legacy instanceof).
             if (!isCallableNode.executeBoolean(target)) {
                 errorBranch.enter(node);
-                throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+                throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
             }
             // Call OrdinaryHasInstance via an internal helper function. By doing it this way, we
             // can break out of any recursion and let the compiler decide where to cut off inlining.
-            hasInstance = getRealm().getOrdinaryHasInstanceFunction();
+            hasInstance = realm.getOrdinaryHasInstanceFunction();
         }
         Object res = callHasInstanceNode.executeCall(JSArguments.createOneArg(target, hasInstance, obj));
         return toBooleanNode.executeBoolean(node, res);
     }
 
     @Specialization(guards = {"isNullOrUndefined(target)"})
-    protected boolean doNullOrUndefinedTarget(@SuppressWarnings("unused") Object obj, Object target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doNullOrUndefinedTarget(@SuppressWarnings("unused") Object obj, Object target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization
-    protected boolean doStringTarget(@SuppressWarnings("unused") Object obj, TruffleString target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doStringTarget(@SuppressWarnings("unused") Object obj, TruffleString target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization()
-    protected boolean doDoubleTarget(@SuppressWarnings("unused") Object obj, double target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doDoubleTarget(@SuppressWarnings("unused") Object obj, double target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization
-    protected boolean doLongTarget(@SuppressWarnings("unused") Object obj, long target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doLongTarget(@SuppressWarnings("unused") Object obj, long target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization()
-    protected boolean doBooleanTarget(@SuppressWarnings("unused") Object obj, boolean target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doBooleanTarget(@SuppressWarnings("unused") Object obj, boolean target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization()
-    protected boolean doBigIntTarget(@SuppressWarnings("unused") Object obj, BigInt target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doBigIntTarget(@SuppressWarnings("unused") Object obj, BigInt target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization()
-    protected boolean doSymbolTarget(@SuppressWarnings("unused") Object obj, Symbol target) {
-        throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+    public static boolean doSymbolTarget(@SuppressWarnings("unused") Object obj, Symbol target, @Bind Node node) {
+        throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
     }
 
     @Specialization(guards = {"isForeignObject(target)"})
-    protected boolean doForeignTargetJSType(@SuppressWarnings("unused") JSDynamicObject instance, @SuppressWarnings("unused") Object target) {
+    public static boolean doForeignTargetJSType(@SuppressWarnings("unused") JSDynamicObject instance, @SuppressWarnings("unused") Object target) {
         return false;
     }
 
     @Specialization(guards = {"isForeignObject(target)", "!isJSDynamicObject(instance)"}, limit = "InteropLibraryLimit")
-    protected boolean doForeignTargetOther(Object instance, Object target,
+    public static boolean doForeignTargetOther(Object instance, Object target,
+                    @Bind Node node,
                     @CachedLibrary("target") InteropLibrary interop) {
         try {
             return interop.isMetaInstance(target, instance);
         } catch (UnsupportedMessageException e) {
-            throw Errors.createTypeErrorInvalidInstanceofTarget(target, this);
+            throw Errors.createTypeErrorInvalidInstanceofTarget(target, node);
         }
     }
 

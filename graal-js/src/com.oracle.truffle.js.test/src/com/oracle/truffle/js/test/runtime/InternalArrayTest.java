@@ -61,6 +61,7 @@ import com.oracle.truffle.js.runtime.array.dyn.ConstantByteArray;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantDoubleArray;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantEmptyArray;
 import com.oracle.truffle.js.runtime.array.dyn.ConstantIntArray;
+import com.oracle.truffle.js.runtime.array.dyn.ConstantObjectArray;
 import com.oracle.truffle.js.runtime.array.dyn.ContiguousDoubleArray;
 import com.oracle.truffle.js.runtime.array.dyn.ContiguousIntArray;
 import com.oracle.truffle.js.runtime.array.dyn.ContiguousJSObjectArray;
@@ -68,15 +69,18 @@ import com.oracle.truffle.js.runtime.array.dyn.HolesDoubleArray;
 import com.oracle.truffle.js.runtime.array.dyn.HolesIntArray;
 import com.oracle.truffle.js.runtime.array.dyn.HolesJSObjectArray;
 import com.oracle.truffle.js.runtime.array.dyn.HolesObjectArray;
+import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedDoubleArray;
 import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedIntArray;
 import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedJSObjectArray;
 import com.oracle.truffle.js.runtime.array.dyn.ZeroBasedObjectArray;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.JSFunction;
+import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
-import com.oracle.truffle.js.test.TestHelper.ParsedFunction;
 
 public class InternalArrayTest extends JSTest {
 
@@ -94,13 +98,16 @@ public class InternalArrayTest extends JSTest {
     @Test
     public void testSimpleArraySetTest2() {
         testHelper.enterContext();
-        JSContext ctx = testHelper.getJSContext();
-        ParsedFunction fn = testHelper.parseFirstFunction("function fn(a) { return a[1] = -2; }");
-        var a = JSArray.createConstant(ctx, testHelper.getRealm(), new Object[]{1, 2, 3, 4, 5});
-        Object result = fn.call(new Object[]{a});
-        assertEquals(-2, result);
-        assertEquals(-2, JSObject.get(a, 1));
-        testHelper.leaveContext();
+        try {
+            JSContext ctx = testHelper.getJSContext();
+            JSFunctionObject function = (JSFunctionObject) testHelper.runNoPolyglot("(function(a) { return a[1] = -2; })");
+            var a = JSArray.createConstant(ctx, testHelper.getRealm(), new Object[]{1, 2, 3, 4, 5});
+            Object result = JSFunction.call(function, Null.instance, new Object[]{a});
+            assertEquals(-2, result);
+            assertEquals(-2, JSObject.get(a, 1));
+        } finally {
+            testHelper.leaveContext();
+        }
     }
 
     @Test
@@ -368,6 +375,29 @@ public class InternalArrayTest extends JSTest {
     public void testArrayTypeObject() {
         String script = "var o = {}; var a = [o]; Debug.arraytype(a);";
         assertEquals(ZeroBasedObjectArray.class.getSimpleName(), testHelper.run(script));
+    }
+
+    @Test
+    public void testArrayTypeConstantObjects() {
+        String script = "Debug.arraytype([null]) + ',' + Debug.arraytype([true]) + ',' + Debug.arraytype([2147483648]);";
+        String constantObjectArray = ConstantObjectArray.class.getSimpleName();
+        assertEquals(String.join(",", constantObjectArray, constantObjectArray, constantObjectArray), testHelper.run(script));
+    }
+
+    @Test
+    public void testArrayLiteralTypeWidening() {
+        String script = """
+                        function arrayType(value) {
+                            return Debug.arraytype([value]);
+                        }
+                        [arrayType(1), arrayType(1.5), arrayType(1), arrayType({}), arrayType(1)].join(',');
+                        """;
+        assertEquals(String.join(",",
+                        ZeroBasedIntArray.class.getSimpleName(),
+                        ZeroBasedDoubleArray.class.getSimpleName(),
+                        ZeroBasedDoubleArray.class.getSimpleName(),
+                        ZeroBasedObjectArray.class.getSimpleName(),
+                        ZeroBasedObjectArray.class.getSimpleName()), testHelper.run(script));
     }
 
     @Test

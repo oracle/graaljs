@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -70,12 +70,17 @@ public final class ModuleBodyNode extends JavaScriptNode {
     @Override
     public Object execute(VirtualFrame frame) {
         JSModuleRecord moduleRecord = (JSModuleRecord) JSArguments.getUserArgument(frame.getArguments(), 0);
-        MaterializedFrame moduleFrame = moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
+        MaterializedFrame moduleFrame = moduleRecord.getContinuationFrame() != null
+                        ? moduleRecord.getContinuationFrame()
+                        : moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
         try {
             return moduleBodyNode.execute(moduleFrame);
         } catch (YieldException e) {
             assert e.isYield();
-            moduleRecord.setEnvironment(moduleFrame);
+            moduleRecord.setContinuationFrame(moduleFrame);
+            if (moduleRecord.getEnvironment() == null) {
+                moduleRecord.setEnvironment(moduleFrame);
+            }
             return Undefined.instance;
         }
     }

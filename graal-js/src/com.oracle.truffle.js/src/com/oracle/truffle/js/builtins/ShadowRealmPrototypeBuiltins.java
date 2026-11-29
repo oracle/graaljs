@@ -404,7 +404,7 @@ public final class ShadowRealmPrototypeBuiltins extends JSBuiltinsContainer.Swit
                     return null;
                 }
                 SourceSection sourceSection = root.getSourceSection();
-                if (sourceSection != null && sourceSection.isAvailable()) {
+                if (sourceSection != null) {
                     return sourceSection.getSource();
                 }
                 return null;

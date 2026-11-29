@@ -52,6 +52,7 @@ import com.oracle.js.parser.ir.Module.ModuleRequest;
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.module.CreateImportMetaNode;
@@ -78,6 +79,8 @@ public class JSModuleRecord extends CyclicModuleRecord {
     /** Lazily initialized import.meta object ({@code [[ImportMeta]]}). */
     private JSObject importMeta;
 
+    private MaterializedFrame continuationFrame;
+
     public JSModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader) {
         this(parsedModule, moduleLoader, null, null);
     }
@@ -87,7 +90,7 @@ public class JSModuleRecord extends CyclicModuleRecord {
     }
 
     public JSModuleRecord(JSModuleData parsedModule, JSModuleLoader moduleLoader, Object hostDefined, String moduleURL) {
-        super(parsedModule.getContext(), parsedModule.getSource(), hostDefined, parsedModule.getFrameDescriptor(), parsedModule.isTopLevelAsync());
+        super(parsedModule.getContext(), parsedModule.getSource(), hostDefined, parsedModule.getFunctionData().getRootNode().getFrameDescriptor(), parsedModule.getFunctionData().isAsync());
         this.parsedModule = parsedModule;
         this.moduleLoader = moduleLoader;
         this.moduleURL = moduleURL;
@@ -301,4 +304,11 @@ public class JSModuleRecord extends CyclicModuleRecord {
         return "SourceTextModule" + "@" + Integer.toHexString(System.identityHashCode(this)) + "[status=" + getStatus() + ", source=" + getSource() + "]";
     }
 
+    public MaterializedFrame getContinuationFrame() {
+        return continuationFrame;
+    }
+
+    public void setContinuationFrame(MaterializedFrame continuationFrame) {
+        this.continuationFrame = continuationFrame;
+    }
 }

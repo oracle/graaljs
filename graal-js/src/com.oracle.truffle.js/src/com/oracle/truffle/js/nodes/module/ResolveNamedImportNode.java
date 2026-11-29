@@ -43,9 +43,15 @@ package com.oracle.truffle.js.nodes.module;
 import java.util.Set;
 
 import com.oracle.js.parser.ir.Module;
+import com.oracle.truffle.api.dsl.Bind;
+import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
+import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
-import com.oracle.truffle.api.profiles.ValueProfile;
+import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.UnexpectedResultException;
+import com.oracle.truffle.api.profiles.InlinedExactClassProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.JSWriteFrameSlotNode;
@@ -62,17 +68,15 @@ import com.oracle.truffle.js.runtime.objects.JSModuleRecord;
  *
  * @see ReadImportBindingNode
  */
-public class ResolveNamedImportNode extends StatementNode {
+public abstract class ResolveNamedImportNode extends StatementNode {
 
     private final JSContext context;
     private final Module.ModuleRequest moduleRequest;
     private final TruffleString importName;
-    @Child private JavaScriptNode moduleNode;
+    @Child protected JavaScriptNode moduleNode;
     @Child private JSWriteFrameSlotNode writeLocalNode;
-    private final ValueProfile moduleProfile = ValueProfile.createClassProfile();
-    private final ValueProfile resolutionProfile = ValueProfile.createClassProfile();
 
-    ResolveNamedImportNode(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, TruffleString importName, JSWriteFrameSlotNode writeLocalNode) {
+    protected ResolveNamedImportNode(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, TruffleString importName, JSWriteFrameSlotNode writeLocalNode) {
         this.context = context;
         this.moduleRequest = moduleRequest;
         this.moduleNode = moduleNode;
@@ -80,21 +84,27 @@ public class ResolveNamedImportNode extends StatementNode {
         this.writeLocalNode = writeLocalNode;
     }
 
-    public static StatementNode create(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, TruffleString importName, JSWriteFrameSlotNode writeLocalNode) {
-        return new ResolveNamedImportNode(context, moduleNode, moduleRequest, importName, writeLocalNode);
+    @NeverDefault
+    public static ResolveNamedImportNode create(JSContext context, Module.ModuleRequest moduleRequest, TruffleString importName) {
+        return ResolveNamedImportNodeGen.create(context, null, moduleRequest, importName, null);
     }
 
-    @Override
-    public Object execute(VirtualFrame frame) {
-        JSModuleRecord referrer = (JSModuleRecord) moduleNode.execute(frame);
-        // Let importedModule be GetImportedModule(module, in.[[ModuleRequest]]).
-        AbstractModuleRecord importedModule = moduleProfile.profile(referrer.getImportedModule(moduleRequest));
-        // Let resolution be importedModule.ResolveExport(in.[[ImportName]]).
-        ExportResolution resolution = resolutionProfile.profile(importedModule.resolveExport(importName));
-        // If resolution is null or resolution is "ambiguous", throw SyntaxError.
+    public static StatementNode create(JSContext context, JavaScriptNode moduleNode, Module.ModuleRequest moduleRequest, TruffleString importName, JSWriteFrameSlotNode writeLocalNode) {
+        return ResolveNamedImportNodeGen.create(context, moduleNode, moduleRequest, importName, writeLocalNode);
+    }
+
+    public abstract Object execute(JSModuleRecord referrer, @SuppressWarnings("hiding") Module.ModuleRequest moduleRequest, @SuppressWarnings("hiding") TruffleString importName);
+
+    @Specialization
+    public static Object doResolve(JSModuleRecord referrer, Module.ModuleRequest moduleRequest, TruffleString importName,
+                    @Bind Node node,
+                    @Cached InlinedExactClassProfile moduleProfile,
+                    @Cached InlinedExactClassProfile resolutionProfile) {
+        AbstractModuleRecord importedModule = moduleProfile.profile(node, referrer.getImportedModule(moduleRequest));
+        ExportResolution resolution = resolutionProfile.profile(node, importedModule.resolveExport(importName));
         if (resolution.isNull() || resolution.isAmbiguous()) {
             String message = "The requested module '%s' does not provide an export named '%s'";
-            throw Errors.createSyntaxErrorFormat(message, this, moduleRequest.specifier(), importName);
+            throw Errors.createSyntaxErrorFormat(message, node, moduleRequest.specifier(), importName);
         }
         Object resolutionOrNamespace;
         if (resolution.isNamespace() || resolution.isDeferredNamespace()) {
@@ -102,8 +112,38 @@ public class ResolveNamedImportNode extends StatementNode {
         } else {
             resolutionOrNamespace = resolution;
         }
-        writeLocalNode.executeWrite(frame, resolutionOrNamespace);
-        return EMPTY;
+        return resolutionOrNamespace;
+    }
+
+    @Override
+    public final Object execute(VirtualFrame frame) {
+        JSModuleRecord referrer = (JSModuleRecord) moduleNode.execute(frame);
+        Object resolutionOrNamespace = execute(referrer, moduleRequest, importName);
+        if (writeLocalNode != null) {
+            writeLocalNode.executeWrite(frame, resolutionOrNamespace);
+            return EMPTY;
+        }
+        return resolutionOrNamespace;
+    }
+
+    @Override
+    public final int executeInt(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeInt(frame);
+    }
+
+    @Override
+    public final double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeDouble(frame);
+    }
+
+    @Override
+    public final boolean executeBoolean(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeBoolean(frame);
+    }
+
+    @Override
+    public final void executeVoid(VirtualFrame frame) {
+        super.executeVoid(frame);
     }
 
     @Override

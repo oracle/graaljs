@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -46,6 +46,7 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -73,6 +74,12 @@ public abstract class IteratorToArrayNode extends JavaScriptNode {
         this.iteratorStepNode = iteratorStepNode;
     }
 
+    @NeverDefault
+    public static IteratorToArrayNode create(JSContext context) {
+        return create(context, null);
+    }
+
+    @NeverDefault
     public static IteratorToArrayNode create(JSContext context, JavaScriptNode iterator) {
         IteratorGetNextValueNode iteratorStep = IteratorGetNextValueNode.create(context, null, JSConstantNode.create(null), true);
         return IteratorToArrayNodeGen.create(context, iterator, iteratorStep);

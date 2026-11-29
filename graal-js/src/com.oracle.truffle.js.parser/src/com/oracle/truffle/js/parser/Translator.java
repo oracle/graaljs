@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -38,40 +38,12 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-package com.oracle.truffle.js.nodes.access;
+package com.oracle.truffle.js.parser;
 
-import java.util.Set;
-
-import com.oracle.truffle.api.dsl.Executed;
-import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.js.parser.ir.FunctionNode;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
-import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 
-/**
- * Sets the [[Done]] field of an IteratorRecord.
- */
-public abstract class IteratorSetDoneNode extends JavaScriptNode {
-    @Child @Executed JavaScriptNode iteratorNode;
-    @Child @Executed JavaScriptNode isDoneNode;
+public interface Translator {
 
-    protected IteratorSetDoneNode(JavaScriptNode iteratorNode, JavaScriptNode isDoneNode) {
-        this.iteratorNode = iteratorNode;
-        this.isDoneNode = isDoneNode;
-    }
-
-    public static IteratorSetDoneNode create(JavaScriptNode iteratorNode, JavaScriptNode isDoneNode) {
-        return IteratorSetDoneNodeGen.create(iteratorNode, isDoneNode);
-    }
-
-    @Specialization
-    protected static boolean doIteratorStep(IteratorRecord iteratorRecord, boolean isDone) {
-        iteratorRecord.setDone(isDone);
-        return isDone;
-    }
-
-    @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(iteratorNode, materializedTags), cloneUninitialized(isDoneNode, materializedTags));
-    }
+    JavaScriptNode transformFunction(FunctionNode functionNode);
 }

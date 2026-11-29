@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,9 +44,11 @@ import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
@@ -54,6 +56,7 @@ import com.oracle.truffle.js.nodes.intl.CreateRegExpNode;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.RegexCompilerInterface;
+import com.oracle.truffle.js.runtime.Strings;
 
 public class RegExpLiteralNode extends JavaScriptNode {
     private final JSContext context;
@@ -70,8 +73,14 @@ public class RegExpLiteralNode extends JavaScriptNode {
         this.flags = flags;
     }
 
+    @NeverDefault
     public static RegExpLiteralNode create(JSContext context, String pattern, String flags) {
         return new RegExpLiteralNode(context, pattern, flags);
+    }
+
+    @NeverDefault
+    public static RegExpLiteralNode create(JSContext context, TruffleString pattern, TruffleString flags) {
+        return create(context, Strings.toJavaString(pattern), Strings.toJavaString(flags));
     }
 
     @Override

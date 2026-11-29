@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.builtins;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.bytecode.BytecodeRootNode;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -474,7 +475,7 @@ public final class FunctionPrototypeBuiltins extends JSBuiltinsContainer.SwitchE
             if (rn == null) {
                 return Strings.fromJavaString(JSFunction.getCallTarget(fnObj).toString());
             }
-            SourceSection ssect = rn.getSourceSection();
+            SourceSection ssect = rn instanceof BytecodeRootNode bytecodeRoot ? bytecodeRoot.ensureSourceSectionWithContent() : rn.getSourceSection();
             TruffleString result;
             if (ssect == null || !ssect.isAvailable() || ssect.getSource().isInternal()) {
                 result = Strings.concatAll(Strings.FUNCTION_SPC, JSFunction.getName(fnObj), Strings.FUNCTION_NATIVE_CODE_BODY);

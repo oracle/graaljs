@@ -50,6 +50,7 @@ import com.oracle.truffle.api.nodes.NodeUtil;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.js.nodes.control.ContinueTargetNode;
 import com.oracle.truffle.js.nodes.control.DirectContinueTargetNode;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 import com.oracle.truffle.js.test.TestHelper.ParsedFunction;
@@ -58,7 +59,7 @@ public class ContinueTargetTest extends JSTest {
 
     @Test
     public void testDirectContinueTarget() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""
@@ -83,7 +84,7 @@ public class ContinueTargetTest extends JSTest {
 
     @Test
     public void testLabeledDirectContinueTarget() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""
@@ -108,7 +109,7 @@ public class ContinueTargetTest extends JSTest {
 
     @Test
     public void testDirectAndTargetedContinue() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""
@@ -139,7 +140,7 @@ public class ContinueTargetTest extends JSTest {
 
     @Test
     public void testContinueThroughSwitchAndFinally() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             assertEquals("3,3,0", helper.runValue("""
                             let i = 0, finalized = 0, afterSwitch = 0;
                             loop: while (i < 3) {
@@ -161,7 +162,7 @@ public class ContinueTargetTest extends JSTest {
 
     @Test
     public void testDirectContinueDoesNotCloseIterator() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             assertEquals("123,1,3", helper.runValue("""
                             let visited = '', closed = 0, finalized = 0;
                             function* values() {
@@ -189,7 +190,7 @@ public class ContinueTargetTest extends JSTest {
 
     @Test
     public void testTargetedContinueClosesInnerIterator() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             assertEquals("2,1,3,4", helper.runValue("""
                             let innerClosed = 0, outerClosed = 0;
                             let outerFinalized = 0, innerFinalized = 0;

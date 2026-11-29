@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -63,14 +63,15 @@ public class CallApplyArgumentsNode extends JavaScriptNode {
     @Override
     public final Object execute(VirtualFrame frame) {
         Object target = callNode.executeTarget(frame);
-        Object function = callNode.executeFunctionWithTarget(frame, target);
+        Object receiver = callNode.evaluateReceiver(frame, target);
+        Object function = callNode.executeFunctionWithTarget(frame, target, receiver);
 
         if (function != getRealm().getApplyFunctionObject()) {
             CompilerDirectives.transferToInterpreterAndInvalidate();
             replaceWithOrdinaryCall();
         }
 
-        return callNode.executeCall(callNode.createArguments(frame, target, function));
+        return callNode.executeCall(callNode.createArguments(frame, receiver, function));
     }
 
     @Override

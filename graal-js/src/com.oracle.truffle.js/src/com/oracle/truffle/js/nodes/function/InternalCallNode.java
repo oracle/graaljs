@@ -47,6 +47,7 @@ import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.DirectCallNode;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
+import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
 
 /**
@@ -64,19 +65,38 @@ public abstract class InternalCallNode extends JavaScriptBaseNode {
         return InternalCallNodeGen.create();
     }
 
-    public abstract Object execute(CallTarget callTarget, Object[] arguments);
+    public final Object execute(CallTarget callTarget, Object[] arguments) {
+        return execute(callTarget, arguments, arguments);
+    }
+
+    /**
+     * Calls an internal target using separate JSArguments for realm selection. Bytecode
+     * continuations pass the saved frame's arguments here, while their call arguments use the
+     * continuation calling convention.
+     */
+    public abstract Object execute(CallTarget callTarget, Object[] arguments, Object[] realmArguments);
 
     @SuppressWarnings("unused")
     @Specialization(guards = "callTarget == cachedCallTarget", limit = "LIMIT")
-    protected static Object directCall(CallTarget callTarget, Object[] arguments,
+    protected static Object directCall(CallTarget callTarget, Object[] arguments, Object[] realmArguments,
                     @Cached("callTarget") CallTarget cachedCallTarget,
                     @Cached("create(cachedCallTarget)") DirectCallNode directCallNode) {
-        return JSFunction.callDirectInFunctionRealm(directCallNode, arguments);
+        JSRealm previousRealm = JSFunction.enterFunctionRealm(directCallNode, realmArguments);
+        try {
+            return directCallNode.call(arguments);
+        } finally {
+            JSFunction.leaveFunctionRealm(directCallNode, previousRealm);
+        }
     }
 
     @Specialization
-    protected static Object indirectCall(CallTarget callTarget, Object[] arguments,
+    protected static Object indirectCall(CallTarget callTarget, Object[] arguments, Object[] realmArguments,
                     @Cached IndirectCallNode indirectCallNode) {
-        return JSFunction.callIndirectInFunctionRealm(callTarget, indirectCallNode, arguments);
+        JSRealm previousRealm = JSFunction.enterFunctionRealm(indirectCallNode, realmArguments);
+        try {
+            return indirectCallNode.call(callTarget, arguments);
+        } finally {
+            JSFunction.leaveFunctionRealm(indirectCallNode, previousRealm);
+        }
     }
 }

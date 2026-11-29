@@ -49,6 +49,7 @@ import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Idempotent;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.Frame;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -484,7 +485,7 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         }
 
         @TruffleBoundary
-        public HiddenKey createBackingStorageKey(Object key) {
+        public static HiddenKey createBackingStorageKey(Object key) {
             return new HiddenKey(JSRuntime.safeToString(key) + ACCESSOR_STORAGE);
         }
     }
@@ -1162,6 +1163,35 @@ public final class ObjectLiteralNode extends JavaScriptNode {
 
     public static ObjectLiteralMemberNode newDataMember(TruffleString name, boolean isStatic, boolean enumerable, JavaScriptNode valueNode, boolean isField) {
         return new ObjectLiteralDataMemberNode(name, isStatic, enumerable ? JSAttributes.getDefault() : JSAttributes.getDefaultNotEnumerable(), valueNode, isField);
+    }
+
+    public static ClassElementDefinitionRecord createPublicAutoAccessor(JSRealm realm, Object key, Object value,
+                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object[] decorators) {
+        HiddenKey backingStorageKey = AutoAccessorDataMemberNode.createBackingStorageKey(key);
+        JSFunctionObject setter = JSFunction.create(realm, setterFunctionData);
+        backingStorageMagicSetNode.execute(setter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        JSFunctionObject getter = JSFunction.create(realm, getterFunctionData);
+        backingStorageMagicSetNode.execute(getter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        return ClassElementDefinitionRecord.createPublicAutoAccessor(key, backingStorageKey, value, getter, setter, false, decorators);
+    }
+
+    public static ClassElementDefinitionRecord createPrivateAutoAccessor(JSRealm realm, Object key, HiddenKey backingStorageKey, Object value,
+                    DynamicObject.PutNode backingStorageMagicSetNode, JSFunctionData getterFunctionData, JSFunctionData setterFunctionData, Object[] decorators) {
+        JSFunctionObject setter = JSFunction.create(realm, setterFunctionData);
+        backingStorageMagicSetNode.execute(setter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        JSFunctionObject getter = JSFunction.create(realm, getterFunctionData);
+        backingStorageMagicSetNode.execute(getter, AutoAccessorDataMemberNode.STORAGE_KEY_MAGIC, backingStorageKey);
+        return ClassElementDefinitionRecord.createPrivateAutoAccessor(key, backingStorageKey, value, getter, setter, decorators);
+    }
+
+    @NeverDefault
+    public static JSFunctionData createAutoAccessorGetterFunctionData(JSContext context) {
+        return AutoAccessorDataMemberNode.createAutoAccessorGetFunctionData(context);
+    }
+
+    @NeverDefault
+    public static JSFunctionData createAutoAccessorSetterFunctionData(JSContext context) {
+        return AutoAccessorDataMemberNode.createAutoAccessorSetFunctionData(context);
     }
 
     public static ObjectLiteralMemberNode newAutoAccessor(TruffleString name, boolean isStatic, boolean enumerable, JavaScriptNode valueNode) {

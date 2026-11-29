@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -69,7 +69,7 @@ public class CompoundWriteElementNode extends WriteElementNode {
 
     protected CompoundWriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSWriteFrameSlotNode writeIndexNode, JSContext context, boolean isStrict,
                     boolean writeOwn) {
-        super(targetNode, indexNode, valueNode, context, isStrict, writeOwn);
+        super(targetNode, indexNode, valueNode, context, isStrict, writeOwn, false);
         this.writeIndexNode = writeIndexNode;
         this.requireObjectCoercibleNode = RequireObjectCoercibleNode.create();
     }

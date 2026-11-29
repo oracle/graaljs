@@ -72,7 +72,6 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
-import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSAbstractArray;
 import com.oracle.truffle.js.runtime.builtins.JSAdapter;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
@@ -82,6 +81,7 @@ import com.oracle.truffle.js.runtime.builtins.JSGlobal;
 import com.oracle.truffle.js.runtime.builtins.JSModuleNamespaceObject;
 import com.oracle.truffle.js.runtime.builtins.JSProxy;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExportedGC;
+import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExportedGCObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.Accessor;
 import com.oracle.truffle.js.runtime.objects.Dead;
@@ -91,7 +91,6 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.JSProperty;
 import com.oracle.truffle.js.runtime.objects.JSShape;
-import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyExportedGCObject;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.PropertyProxy;
@@ -160,12 +159,16 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         setValueInt(obj, value, obj);
     }
 
+    public final void setValueDouble(Object obj, double value) {
+        setValueDouble(obj, value, obj);
+    }
+
     public final void setValueBoolean(Object obj, boolean value) {
         setValueBoolean(obj, value, obj);
     }
 
     @ExplodeLoop
-    protected void setValue(Object thisObj, Object value, Object receiver) {
+    public void setValue(Object thisObj, Object value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValue(thisObj, value, receiver, this, false);
@@ -211,7 +214,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @ExplodeLoop
-    protected void setValueInt(Object thisObj, int value, Object receiver) {
+    public void setValueInt(Object thisObj, int value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValueInt(thisObj, value, receiver, this, false);
@@ -257,7 +260,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @ExplodeLoop
-    protected void setValueDouble(Object thisObj, double value, Object receiver) {
+    public void setValueDouble(Object thisObj, double value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValueDouble(thisObj, value, receiver, this, false);
@@ -303,7 +306,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     }
 
     @ExplodeLoop
-    protected void setValueBoolean(Object thisObj, boolean value, Object receiver) {
+    public void setValueBoolean(Object thisObj, boolean value, Object receiver) {
         for (SetCacheNode c = cacheNode; c != null; c = c.next) {
             if (c instanceof GenericPropertySetNode generic) {
                 generic.setValueBoolean(thisObj, value, receiver, this, false);
@@ -779,7 +782,6 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         @Child private ForeignPropertySetNode foreignSetNode;
         private final JSClassProfile jsclassProfile = JSClassProfile.create();
         private final ConditionProfile isObject = ConditionProfile.create();
-        private final ConditionProfile isStrictSymbol = ConditionProfile.create();
         private final ConditionProfile isForeignObject = ConditionProfile.create();
 
         public GenericPropertySetNode() {
@@ -792,8 +794,6 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
         protected boolean setValue(Object thisObj, Object value, Object receiver, PropertySetNode root, boolean guard) {
             if (isObject.profile(JSDynamicObject.isJSDynamicObject(thisObj))) {
                 setValueInDynamicObject(thisObj, value, receiver, root);
-            } else if (isStrictSymbol.profile(root.isStrict() && thisObj instanceof Symbol)) {
-                throw Errors.createTypeError("Cannot create property on symbol", this);
             } else if (isForeignObject.profile(JSGuards.isForeignObject(thisObj))) {
                 if (foreignSetNode == null) {
                     CompilerDirectives.transferToInterpreterAndInvalidate();
@@ -1145,8 +1145,8 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
             } else if (store instanceof JSModuleNamespaceObject ns && !(isOwnProperty() && ns.isSymbolLikeNamespaceKey(key))) {
                 return createReadOnlyPropertySetNode(thisJSObj, createShapeCheckNode(cacheShape, thisJSObj, proto, depth, false, false), isStrict, null);
             } else if (JSArrayBufferView.isJSArrayBufferView(store) && (key instanceof TruffleString indexStr) && JSRuntime.canonicalNumericIndexString(indexStr) != Undefined.instance) {
-                assert !JSArrayBufferView.isValidIntegerIndex((JSDynamicObject) store, (Number) JSRuntime.canonicalNumericIndexString(indexStr));
-                return new ReadOnlyPropertySetNode(createShapeCheckNode(cacheShape, thisJSObj, proto, depth, false, false), false);
+                // TypedArray [[Set]] must convert the value even when the index is invalid.
+                return createGenericPropertyNode();
             } else if (!JSRuntime.isObject(thisJSObj) || JSWebAssemblyExportedGC.isJSWebAssemblyExportedGCObject(thisJSObj)) {
                 return new TypeErrorPropertySetNode(createShapeCheckNode(cacheShape, thisJSObj, proto, depth, false, true));
             } else if (superProperty) {
@@ -1166,7 +1166,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
                 // Nashorn never throws when setting inexistent properties on Java objects
                 doThrow = false;
             }
-            return new ReadOnlyPropertySetNode(new InstanceofCheckNode(thisObj.getClass()), doThrow);
+            return new ReadOnlyPropertySetNode(createPrimitiveReceiverCheck(thisObj, proto, depth), doThrow);
         }
     }
 

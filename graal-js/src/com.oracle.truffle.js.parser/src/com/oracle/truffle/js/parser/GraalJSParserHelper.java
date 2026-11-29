@@ -83,20 +83,38 @@ public final class GraalJSParserHelper {
 
     public static FunctionNode parseScript(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions, boolean eval, boolean evalInFunction,
                     Scope evalScope, String prologue, String epilogue) {
-        return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, null);
+        return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, null,
+                        context.getLanguageOptions().validateRegExpLiterals());
     }
 
     public static FunctionNode parseScript(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions, boolean eval, boolean evalInFunction,
                     Scope evalScope, String prologue, String epilogue, List<String> argumentNames) {
-        return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, argumentNames);
+        return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, argumentNames,
+                        context.getLanguageOptions().validateRegExpLiterals());
+    }
+
+    /*
+     * Reparse an already validated source while regenerating bytecode. RegExp validation requires
+     * an entered context, but bytecode updates may run on an instrumentation thread without one.
+     */
+    static FunctionNode reparseScript(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions, boolean eval,
+                    boolean evalInFunction, Scope evalScope, String prologue, String epilogue, List<String> argumentNames) {
+        return parseSource(context, truffleSource, parserOptions, false, eval, evalInFunction, evalScope, prologue, epilogue, argumentNames, false);
     }
 
     public static FunctionNode parseModule(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions) {
-        return parseSource(context, truffleSource, parserOptions, true, false, false, null, "", "", null);
+        return parseSource(context, truffleSource, parserOptions, true, false, false, null, "", "", null,
+                        context.getLanguageOptions().validateRegExpLiterals());
+    }
+
+    /* See reparseScript. */
+    static FunctionNode reparseModule(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions) {
+        return parseSource(context, truffleSource, parserOptions, true, false, false, null, "", "", null, false);
     }
 
     private static FunctionNode parseSource(JSContext context, com.oracle.truffle.api.source.Source truffleSource, JSParserOptions parserOptions,
-                    boolean parseModule, boolean eval, boolean evalInFunction, Scope evalScope, String prologue, String epilogue, List<String> argumentNames) {
+                    boolean parseModule, boolean eval, boolean evalInFunction, Scope evalScope, String prologue, String epilogue, List<String> argumentNames,
+                    boolean validateRegExpLiterals) {
         CompilerAsserts.neverPartOfCompilation(NEVER_PART_OF_COMPILATION_MESSAGE);
         CharSequence code;
         if (prologue.isEmpty() && epilogue.isEmpty()) {
@@ -119,7 +137,7 @@ public final class GraalJSParserHelper {
         }
         errors.setLimit(0);
 
-        Parser parser = createParser(context, env, source, errors, parserOptions);
+        Parser parser = createParser(context, env, source, errors, parserOptions, validateRegExpLiterals);
 
         FunctionNode parsed;
         if (parseModule) {
@@ -147,7 +165,7 @@ public final class GraalJSParserHelper {
         ErrorManager errors = new ErrorManager.ThrowErrorManager();
         errors.setLimit(0);
 
-        Parser parser = createParser(context, env, source, errors, parserOptions);
+        Parser parser = createParser(context, env, source, errors, parserOptions, context.getLanguageOptions().validateRegExpLiterals());
         Expression expression = parser.parseExpression();
         if (errors.hasErrors()) {
             throwErrors(truffleSource, errors, 0, context);
@@ -156,19 +174,17 @@ public final class GraalJSParserHelper {
         return expression;
     }
 
-    private static Parser createParser(JSContext context, ScriptEnvironment env, com.oracle.js.parser.Source source, ErrorManager errors, JSParserOptions parserOptions) {
+    private static Parser createParser(JSContext context, ScriptEnvironment env, com.oracle.js.parser.Source source, ErrorManager errors, JSParserOptions parserOptions,
+                    boolean validateRegExpLiterals) {
         return new Parser(env, source, errors) {
             @Override
             protected void validateLexerToken(LexerToken lexerToken) {
-                if (lexerToken instanceof RegexToken) {
-                    final RegexToken regex = (RegexToken) lexerToken;
+                if (validateRegExpLiterals && lexerToken instanceof RegexToken regex) {
                     // validate regular expression
-                    if (context.getLanguageOptions().validateRegExpLiterals()) {
-                        try {
-                            RegexCompilerInterface.validate(context, regex.getExpression(), regex.getOptions(), parserOptions.ecmaScriptVersion());
-                        } catch (JSException e) {
-                            throw error(e.getRawMessage());
-                        }
+                    try {
+                        RegexCompilerInterface.validate(context, regex.getExpression(), regex.getOptions(), parserOptions.ecmaScriptVersion());
+                    } catch (JSException e) {
+                        throw error(e.getRawMessage());
                     }
                 }
             }
@@ -218,11 +234,13 @@ public final class GraalJSParserHelper {
         ScriptEnvironment env = makeScriptEnvironment(parserOptions);
         ErrorManager errors = new com.oracle.js.parser.ErrorManager.ThrowErrorManager();
         if (!parameterList.isEmpty()) {
-            Parser parser = createParser(context, env, com.oracle.js.parser.Source.sourceFor(sourceName, parameterList), errors, parserOptions);
+            Parser parser = createParser(context, env, com.oracle.js.parser.Source.sourceFor(sourceName, parameterList), errors, parserOptions,
+                            context.getLanguageOptions().validateRegExpLiterals());
             parser.parseFormalParameterList();
         }
         if (!body.isEmpty()) {
-            Parser parser = createParser(context, env, com.oracle.js.parser.Source.sourceFor(sourceName, body), errors, parserOptions);
+            Parser parser = createParser(context, env, com.oracle.js.parser.Source.sourceFor(sourceName, body), errors, parserOptions,
+                            context.getLanguageOptions().validateRegExpLiterals());
             parser.parseFunctionBody(generator, async);
         }
     }
