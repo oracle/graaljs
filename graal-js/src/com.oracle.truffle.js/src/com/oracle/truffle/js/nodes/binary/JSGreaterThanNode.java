@@ -104,6 +104,26 @@ public abstract class JSGreaterThanNode extends JSCompareNode {
     }
 
     @Specialization
+    protected static boolean doLongAndInt(long a, int b) {
+        return a > b;
+    }
+
+    @Specialization
+    protected static boolean doIntAndLong(int a, long b) {
+        return a > b;
+    }
+
+    @Specialization
+    protected static boolean doLongAndDouble(long a, double b) {
+        return !Double.isNaN(b) && JSRuntime.compare(a, b) > 0;
+    }
+
+    @Specialization
+    protected static boolean doDoubleAndLong(double a, long b) {
+        return !Double.isNaN(a) && JSRuntime.compare(b, a) < 0;
+    }
+
+    @Specialization
     protected static boolean doDouble(double a, double b) {
         return a > b;
     }
