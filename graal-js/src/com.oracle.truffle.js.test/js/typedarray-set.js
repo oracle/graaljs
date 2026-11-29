@@ -80,3 +80,79 @@ testShrinkDuringSet(buffer => [{
         return 42;
     }
 }]);
+
+// Integer element types of the same size that only differ in signedness or clamping
+// convert each element as an elementwise copy would.
+function testSetBetweenIntegerTypes(types, values, createBuffer) {
+    for (const Source of types) {
+        for (const Target of types) {
+            const sourceSize = Source.BYTES_PER_ELEMENT;
+            const targetSize = Target.BYTES_PER_ELEMENT;
+            const source = new Source(createBuffer((values.length + 2) * sourceSize), sourceSize, values.length);
+            values.forEach((value, i) => source[i] = value);
+            const target = new Target(createBuffer((values.length + 3) * targetSize), targetSize);
+
+            const expected = new Target(target.length);
+            for (let i = 0; i < source.length; i++) {
+                expected[i + 1] = source[i];
+            }
+
+            target.set(source, 1);
+            assertSameContent(expected, target);
+            // The TypedArray constructor copies the elements of a typed array in the same way.
+            assertSameContent(expected.subarray(1, 1 + source.length), new Target(source));
+        }
+    }
+}
+
+const integerTypes = [Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array];
+const integerValues = [0, 1, -1, 127, 128, -128, 255, 256, 32767, 32768, -32768, 65535, 65536, 2147483647, -2147483648, 4294967295, 0x12345678];
+const bigIntTypes = [BigInt64Array, BigUint64Array];
+const bigIntValues = [0n, 1n, -1n, 2n ** 63n - 1n, -(2n ** 63n), 2n ** 64n - 1n, 0x0123456789abcdefn];
+
+for (const createBuffer of [length => new ArrayBuffer(length), length => new SharedArrayBuffer(length)]) {
+    testSetBetweenIntegerTypes(integerTypes, integerValues, createBuffer);
+    testSetBetweenIntegerTypes(bigIntTypes, bigIntValues, createBuffer);
+}
+
+// Overlapping views of the same element size but a different element type use the source values as a snapshot.
+for (const [Source, Target] of [
+                [Int8Array, Uint8Array], [Uint8Array, Int8Array], [Uint8Array, Uint8ClampedArray], [Uint8ClampedArray, Int8Array],
+                [Int16Array, Uint16Array], [Uint32Array, Int32Array], [BigInt64Array, BigUint64Array]]) {
+    const isBigInt = Source.name.startsWith("Big");
+    for (const [sourceIndex, targetIndex] of [[0, 2], [2, 0], [1, 1], [0, 5]]) {
+        const length = 8;
+        const buffer = new ArrayBuffer(length * Source.BYTES_PER_ELEMENT);
+        const all = new Source(buffer);
+        for (let i = 0; i < length; i++) {
+            all[i] = isBigInt ? BigInt(-i - 1) : (i % 2 == 0 ? -i - 1 : i + 100);
+        }
+        const target = new Target(buffer);
+        const expected = Array.from(target);
+        for (let i = 0; i < 3; i++) {
+            expected[targetIndex + i] = new Target(new Source(buffer.slice(0)).subarray(sourceIndex, sourceIndex + 3))[i];
+        }
+
+        target.set(new Source(buffer, sourceIndex * Source.BYTES_PER_ELEMENT, 3), targetIndex);
+        assertSameContent(expected, target);
+    }
+}
+
+// slice() with a species constructor of a different integer element type of the same size.
+for (const [Source, Target] of [[Int8Array, Uint8Array], [Uint8Array, Uint8ClampedArray], [Int8Array, Uint8ClampedArray], [Int16Array, Uint16Array], [Uint32Array, Int32Array]]) {
+    const source = new Source([-1, 2, -3, 4, -5, 6]);
+    source.constructor = {[Symbol.species]: Target};
+    const result = source.slice(1, 5);
+    assertSame(Target.prototype, Object.getPrototypeOf(result));
+    assertSameContent(new Target(new Source([2, -3, 4, -5])), result);
+
+    // The species constructor may return a view of the same buffer that overlaps the source.
+    const overlapping = new Source([-1, 2, -3, 4, -5, 6]);
+    const expected = new Target(new Source([-1, -1, 2, -3, 4, 6]));
+    overlapping.constructor = {[Symbol.species]: function (length) {
+        return new Target(overlapping.buffer, Source.BYTES_PER_ELEMENT, length);
+    }};
+    const view = overlapping.slice(0, 4);
+    assertSameContent(new Target(new Source([-1, -1, -1, -1])), view);
+    assertSame(overlapping.buffer, view.buffer);
+}

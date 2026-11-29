@@ -688,12 +688,58 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         boolean distinctBuffers);
 
         /**
+         * Returns true if the elements can be copied as bytes: either the element types are the
+         * same, or they are integer types of the same size for which converting a source element
+         * to the target element type preserves all of its bits (e.g. Int8Array to Uint8Array).
+         *
+         * An elementwise copy and a bytewise copy of such elements only differ in the order of the
+         * individual byte reads and writes. This is observable only if the elements are wider than
+         * a byte and either the source and target may overlap, or the memory may be accessed
+         * concurrently, where an element must be read and written as a whole.
+         */
+        static boolean isBytewiseCopy(TypedArray targetType, TypedArray sourceType, boolean distinctBuffers) {
+            TypedArrayFactory targetFactory = targetType.getFactory();
+            TypedArrayFactory sourceFactory = sourceType.getFactory();
+            if (targetFactory == sourceFactory) {
+                return true;
+            }
+            if (!isBitPreservingConversion(targetFactory, sourceFactory)) {
+                return false;
+            }
+            return targetType.bytesPerElement() == 1 || (distinctBuffers && isUnsharedBuffer(targetType) && isUnsharedBuffer(sourceType));
+        }
+
+        private static boolean isUnsharedBuffer(TypedArray arrayType) {
+            // an interop buffer may be shared with other threads, too
+            return arrayType.getBufferType() == TypedArray.BUFFER_TYPE_ARRAY || arrayType.getBufferType() == TypedArray.BUFFER_TYPE_DIRECT;
+        }
+
+        private static boolean isBitPreservingConversion(TypedArrayFactory targetFactory, TypedArrayFactory sourceFactory) {
+            return switch (targetFactory) {
+                case Int8Array -> sourceFactory == TypedArrayFactory.Uint8Array || sourceFactory == TypedArrayFactory.Uint8ClampedArray;
+                case Uint8Array -> sourceFactory == TypedArrayFactory.Int8Array || sourceFactory == TypedArrayFactory.Uint8ClampedArray;
+                // Negative Int8Array elements are clamped to 0.
+                case Uint8ClampedArray -> sourceFactory == TypedArrayFactory.Uint8Array;
+                case Int16Array -> sourceFactory == TypedArrayFactory.Uint16Array;
+                case Uint16Array -> sourceFactory == TypedArrayFactory.Int16Array;
+                case Int32Array -> sourceFactory == TypedArrayFactory.Uint32Array;
+                case Uint32Array -> sourceFactory == TypedArrayFactory.Int32Array;
+                case BigInt64Array -> sourceFactory == TypedArrayFactory.BigUint64Array;
+                case BigUint64Array -> sourceFactory == TypedArrayFactory.BigInt64Array;
+                default -> false;
+            };
+        }
+
+        /**
          * If source element type == target element type, the copy must be performed in a manner
          * that preserves the bit-level encoding of the source data. This is not guaranteed for
          * float16 and float32 when copying elementwise due to the round-trip conversion to and from
          * double being lossy for NaN values.
+         *
+         * Also used for integer element types that only differ in signedness (or clamping), where
+         * the elementwise conversion would preserve all bits, too.
          */
-        @Specialization(guards = {"targetType.getFactory() == sourceType.getFactory()"})
+        @Specialization(guards = {"isBytewiseCopy(targetType, sourceType, distinctBuffers)"})
         static void copyBytewise(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
                         @SuppressWarnings("unused") int targetElementSize, int sourceElementSize,
@@ -764,9 +810,10 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         }
 
         /**
-         * If source element type != target element type, must do an elementwise copy.
+         * If the source elements have to be converted to the target element type, must do an
+         * elementwise copy.
          */
-        @Specialization(guards = {"targetType.getFactory() != sourceType.getFactory()"})
+        @Specialization(guards = {"!isBytewiseCopy(targetType, sourceType, distinctBuffers)"})
         static void copyElementwise(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
                         int targetElementSize, int sourceElementSize,
