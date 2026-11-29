@@ -310,6 +310,8 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                         @Bind Node node,
                         @Cached @Exclusive GetGapNode getGapNode,
                         @Cached("createStringBuilderProfile()") StringBuilderProfile stringBuilderProfile,
+                        @Cached TruffleString.GetCodeRangeNode getCodeRangeNode,
+                        @Cached TruffleString.ByteIndexOfCodePointSetNode indexOfEscapedCharNode,
                         @Cached TruffleString.ReadCharUTF16Node readCharNode,
                         @Cached TruffleStringBuilder.AppendCharUTF16Node appendRawValueNode,
                         @Cached TruffleStringBuilder.AppendStringNode appendStringNode,
@@ -317,7 +319,7 @@ public final class JSONBuiltins extends JSBuiltinsContainer.SwitchEnum<JSONBuilt
                         @Cached TruffleStringBuilder.ToStringNode builderToStringNode) {
             getGapNode.execute(node, space);
             var builder = Strings.builderCreate(Strings.length(str) + 8);
-            JSONStringifyStringNode.jsonQuote(stringBuilderProfile, builder, str, readCharNode, appendRawValueNode, appendStringNode, appendSubstringNode);
+            JSONStringifyStringNode.jsonQuote(stringBuilderProfile, builder, str, getCodeRangeNode, indexOfEscapedCharNode, readCharNode, appendRawValueNode, appendStringNode, appendSubstringNode);
             return StringBuilderProfile.toString(builderToStringNode, builder);
         }
 
