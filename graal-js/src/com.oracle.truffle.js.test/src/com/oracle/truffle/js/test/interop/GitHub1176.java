@@ -44,9 +44,11 @@ import static org.junit.Assert.assertEquals;
 
 import java.math.BigDecimal;
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
 
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.test.JSTest;
 
 /**
@@ -132,8 +134,8 @@ public class GitHub1176 {
                     continue;
                 }
                 for (Object constant : new Object[]{0, 7, 10, -1, 1000, 7.5, -0.5}) {
-                    Value constantLast = context.eval("js", "(function (a) { return a " + operator + " " + constant + "; })");
-                    Value constantFirst = context.eval("js", "(function (b) { return " + constant + " " + operator + " b; })");
+                    Value constantLast = evalUncached(context, "(function (a) { return a " + operator + " " + constant + "; })");
+                    Value constantFirst = evalUncached(context, "(function (b) { return " + constant + " " + operator + " b; })");
                     for (int round = 0; round < 2; round++) {
                         for (long value : LONGS) {
                             assertEquals(value + " " + operator + " " + constant, expected(operator, new Operand(value), new Operand(constant)), result(constantLast.execute(value)));
@@ -150,7 +152,15 @@ public class GitHub1176 {
 
     private static Value function(Context context, String operator, boolean swapped) {
         String expression = operator.equals("is") ? "Object.is(a, b)" : "a " + operator + " b";
-        return context.eval("js", "(function (" + (swapped ? "b, a" : "a, b") + ") { return " + expression + "; })");
+        return evalUncached(context, "(function (" + (swapped ? "b, a" : "a, b") + ") { return " + expression + "; })");
+    }
+
+    /**
+     * Evaluates the code from a source that is not cached, so that every function has nodes of its
+     * own, which no other function has specialized.
+     */
+    private static Value evalUncached(Context context, String code) {
+        return context.eval(Source.newBuilder(JavaScriptLanguage.ID, code, "GitHub1176.js").cached(false).buildLiteral());
     }
 
     private static void check(String operator, long a, Object b, Value function, boolean swapped) {
