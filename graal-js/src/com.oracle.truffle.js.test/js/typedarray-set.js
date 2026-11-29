@@ -147,12 +147,16 @@ for (const [Source, Target] of [[Int8Array, Uint8Array], [Uint8Array, Uint8Clamp
     assertSameContent(new Target(new Source([2, -3, 4, -5])), result);
 
     // The species constructor may return a view of the same buffer that overlaps the source.
+    // The elements are then copied one by one, so each one read is the one written just before.
     const overlapping = new Source([-1, 2, -3, 4, -5, 6]);
-    const expected = new Target(new Source([-1, -1, 2, -3, 4, 6]));
+    const converted = new Target(new Source([-1]))[0];
     overlapping.constructor = {[Symbol.species]: function (length) {
         return new Target(overlapping.buffer, Source.BYTES_PER_ELEMENT, length);
     }};
     const view = overlapping.slice(0, 4);
-    assertSameContent(new Target(new Source([-1, -1, -1, -1])), view);
+    assertSameContent([converted, converted, converted, converted], view);
     assertSame(overlapping.buffer, view.buffer);
+    const expected = new Target(new Source([-1, 0, 0, 0, 0, 6]).buffer);
+    expected.fill(converted, 1, 5);
+    assertSameContent(expected, new Target(overlapping.buffer));
 }
