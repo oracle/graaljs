@@ -2498,6 +2498,31 @@ public final class JSRuntime {
         return value >= JSRuntime.MIN_SAFE_INTEGER_LONG && value <= JSRuntime.MAX_SAFE_INTEGER_LONG;
     }
 
+    /**
+     * Compares the mathematical values of a long and a double that is not NaN.
+     *
+     * @return a negative integer, zero, or a positive integer as {@code a} is less than, equal to,
+     *         or greater than {@code b}
+     */
+    public static int compare(long a, double b) {
+        assert !Double.isNaN(b);
+        if (b >= 0x1p63) {
+            // greater than every long (includes Infinity)
+            return -1;
+        } else if (b < -0x1p63) {
+            // less than every long (includes -Infinity)
+            return 1;
+        }
+        // b is in the range of long, so its integer part is converted exactly
+        long integerPart = (long) b;
+        if (a != integerPart) {
+            return a < integerPart ? -1 : 1;
+        }
+        // the integer part of a double is a double, so the fraction is exact, too
+        double fraction = b - integerPart;
+        return fraction > 0 ? -1 : (fraction < 0 ? 1 : 0);
+    }
+
     @TruffleBoundary
     public static JSRealm getFunctionRealm(Object obj, JSRealm currentRealm) {
         if (obj instanceof JSObject jsObj) {

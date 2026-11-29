@@ -73,7 +73,12 @@ public abstract class IsIdenticalIntegerNode extends IsIdenticalBaseNode {
         return false;
     }
 
-    // long etc could come via Interop
+    @Specialization
+    protected boolean doLong(long a) {
+        return a == integer;
+    }
+
+    // other Java numbers could come via Interop
     @Specialization(guards = "isJavaNumber(a)")
     protected boolean doJavaNumber(Object a) {
         double doubleValue = JSRuntime.toDouble(a);
