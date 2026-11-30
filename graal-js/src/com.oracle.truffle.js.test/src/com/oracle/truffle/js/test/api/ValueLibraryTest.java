@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -103,19 +103,23 @@ public class ValueLibraryTest extends JSTest {
     }
 
     @Test
-    public void testIsArrayBuffer() {
-        testIsArrayBuffer("42", false);
-        testIsArrayBuffer("undefined", false);
-        testIsArrayBuffer("new Object()", false);
-        testIsArrayBuffer("new ArrayBuffer()", true);
-        testIsArrayBuffer("new Uint8Array()", false);
-        testIsArrayBuffer("new Uint8Array().buffer", true);
+    public void testBufferTypes() {
+        testBufferTypes("42", false, false);
+        testBufferTypes("undefined", false, false);
+        testBufferTypes("new Object()", false, false);
+        testBufferTypes("new ArrayBuffer()", true, false);
+        testBufferTypes("new SharedArrayBuffer()", false, true);
+        testBufferTypes("new Uint8Array()", false, false);
+        testBufferTypes("new Uint8Array().buffer", true, false);
+        testBufferTypes("new Proxy(new ArrayBuffer(), {})", false, false);
+        testBufferTypes("new Proxy(new SharedArrayBuffer(), {})", false, false);
     }
 
-    private void testIsArrayBuffer(String expression, boolean expected) {
+    private void testBufferTypes(String expression, boolean arrayBuffer, boolean sharedArrayBuffer) {
         Object value = testHelper.runNoPolyglot(expression);
-        boolean actual = getLibrary(value).isArrayBuffer(value);
-        assertSame(expected, actual);
+        ValueLibrary library = getLibrary(value);
+        assertEquals(expression, arrayBuffer, library.isArrayBuffer(value));
+        assertEquals(expression, sharedArrayBuffer, library.isSharedArrayBuffer(value));
     }
 
     @Test

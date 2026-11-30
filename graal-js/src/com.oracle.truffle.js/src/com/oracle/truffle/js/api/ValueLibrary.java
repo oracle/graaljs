@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -89,11 +89,17 @@ public abstract class ValueLibrary extends Library {
     }
 
     /**
-     * Returns {@code true} if the value is JavaScript {@code ArrayBuffer}, returns {@code false}
-     * otherwise.
+     * Returns {@code true} for JavaScript {@code ArrayBuffer} objects.
      */
     public boolean isArrayBuffer(Object value) {
-        return value instanceof JSArrayBufferObject;
+        return value instanceof JSArrayBufferObject && !(value instanceof JSArrayBufferObject.Shared);
+    }
+
+    /**
+     * Returns {@code true} for JavaScript {@code SharedArrayBuffer} objects.
+     */
+    public boolean isSharedArrayBuffer(Object value) {
+        return value instanceof JSArrayBufferObject.Shared;
     }
 
     /**
