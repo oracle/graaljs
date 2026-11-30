@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -42,7 +42,6 @@ package com.oracle.truffle.js.test.api;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
 import static org.junit.Assert.fail;
 
 import java.nio.ByteBuffer;
@@ -79,30 +78,32 @@ public class ArrayBufferLibraryTest extends JSTest {
     }
 
     @Test
-    public void testIsArrayBufferHeap() {
-        testIsArrayBuffer();
+    public void testBufferTypesHeap() {
+        testBufferTypes();
     }
 
     @Test
-    public void testIsArrayBufferDirect() {
+    public void testBufferTypesDirect() {
         testHelper = new TestHelper(newContextBuilder().option("js.direct-byte-buffer", "true"));
-        testIsArrayBuffer();
+        testBufferTypes();
     }
 
-    private void testIsArrayBuffer() {
-        testIsArrayBuffer("42", false);
-        testIsArrayBuffer("undefined", false);
-        testIsArrayBuffer("new ArrayBuffer()", true);
-        testIsArrayBuffer("new SharedArrayBuffer()", true);
-        testIsArrayBuffer("new Object()", false);
-        testIsArrayBuffer("new Uint8Array()", false);
-        testIsArrayBuffer("new Proxy(new ArrayBuffer(), {})", false);
+    private void testBufferTypes() {
+        testBufferTypes("42", false, false);
+        testBufferTypes("undefined", false, false);
+        testBufferTypes("new ArrayBuffer()", true, false);
+        testBufferTypes("new SharedArrayBuffer()", false, true);
+        testBufferTypes("new Object()", false, false);
+        testBufferTypes("new Uint8Array()", false, false);
+        testBufferTypes("new Proxy(new ArrayBuffer(), {})", false, false);
+        testBufferTypes("new Proxy(new SharedArrayBuffer(), {})", false, false);
     }
 
-    private void testIsArrayBuffer(String expression, boolean expected) {
+    private void testBufferTypes(String expression, boolean arrayBuffer, boolean sharedArrayBuffer) {
         Object value = testHelper.runNoPolyglot(expression);
-        boolean actual = getLibrary(value).isArrayBuffer(value);
-        assertSame(expected, actual);
+        ArrayBufferLibrary library = getLibrary(value);
+        assertEquals(expression, arrayBuffer, library.isArrayBuffer(value));
+        assertEquals(expression, sharedArrayBuffer, library.isSharedArrayBuffer(value));
     }
 
     @Test
@@ -175,6 +176,11 @@ public class ArrayBufferLibraryTest extends JSTest {
     public void testGetContentsDirect() {
         testHelper = new TestHelper(newContextBuilder().option("js.direct-byte-buffer", "true"));
         testGetContents();
+    }
+
+    @Test
+    public void testGetContentsShared() {
+        testGetContents("var buf = new SharedArrayBuffer(2); new Uint8Array(buf).set([211, 42]); buf", new byte[]{(byte) 211, 42});
     }
 
     @Test
