@@ -57,6 +57,7 @@ import com.oracle.truffle.js.builtins.AsyncFromSyncIteratorPrototypeBuiltinsFact
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.CreateIterResultObjectNode;
 import com.oracle.truffle.js.nodes.access.GetMethodNode;
+import com.oracle.truffle.js.nodes.access.IsObjectNode;
 import com.oracle.truffle.js.nodes.access.IteratorCloseNode;
 import com.oracle.truffle.js.nodes.access.IteratorCompleteNode;
 import com.oracle.truffle.js.nodes.access.IteratorNextNode;
@@ -345,16 +346,17 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
 
         @Specialization
         protected final Object doMethod(VirtualFrame frame, JSAsyncFromSyncIteratorObject thisObj, Object value,
-                        @Cached InlinedConditionProfile valuePresenceProfile) {
+                        @Cached InlinedConditionProfile valuePresenceProfile,
+                        @Cached IsObjectNode isObjectNode) {
             PromiseCapabilityRecord promiseCapability = createPromiseCapability();
             IteratorRecord syncIteratorRecord = thisObj.getSyncIteratorRecord();
             Object syncIterator = syncIteratorRecord.getIterator();
-            Object method = getMethod().executeWithTarget(syncIterator);
-            if (method == Undefined.instance) {
-                return processUndefinedMethod(promiseCapability, value, syncIteratorRecord);
-            }
             Object returnResult;
             try {
+                Object method = getMethod().executeWithTarget(syncIterator);
+                if (method == Undefined.instance) {
+                    return processUndefinedMethod(promiseCapability, value, syncIteratorRecord);
+                }
                 if (valuePresenceProfile.profile(this, JSArguments.getUserArgumentCount(frame.getArguments()) == 0)) {
                     returnResult = executeReturnMethod.executeCall(JSArguments.create(syncIterator, method));
                 } else {
@@ -364,7 +366,7 @@ public final class AsyncFromSyncIteratorPrototypeBuiltins extends JSBuiltinsCont
                 promiseCapabilityReject(promiseCapability, e);
                 return promiseCapability.getPromise();
             }
-            if (!JSDynamicObject.isJSDynamicObject(returnResult)) {
+            if (!isObjectNode.executeBoolean(returnResult)) {
                 promiseCapabilityReject(promiseCapability, Errors.createTypeErrorNotAnObject(returnResult));
                 return promiseCapability.getPromise();
             }
