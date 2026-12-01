@@ -736,10 +736,33 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
          * float16 and float32 when copying elementwise due to the round-trip conversion to and from
          * double being lossy for NaN values.
          *
+         * The common case, which keeps the simple guard until a copy between element types that
+         * only differ in signedness (or clamping) reaches the node.
+         */
+        @Specialization(guards = {"targetType.getFactory() == sourceType.getFactory()"})
+        static void copySameType(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
+                        int targetByteIndex, int sourceByteIndex, int sourceLength,
+                        @SuppressWarnings("unused") int targetElementSize, int sourceElementSize,
+                        TypedArray targetType, TypedArray sourceType,
+                        ByteBuffer sourceInteropByteBuffer,
+                        ByteBuffer targetInteropByteBuffer,
+                        boolean distinctBuffers,
+                        @Bind Node node,
+                        @Cached @Shared GetBufferElementTypeDispatchNode getBufferElementNode,
+                        @Cached @Shared SetBufferElementTypeDispatchNode setBufferElementNode,
+                        @Cached @Shared InlinedConditionProfile bothArraysBranch,
+                        @Cached @Shared InlinedBranchProfile sameArrayBranch,
+                        @Cached @Shared CopyTypedArrayElementsFromInteropBufferNode copyTypedArrayElementsFromInteropBufferNode) {
+            copyBytes(targetBuffer, sourceBuffer, targetByteIndex, sourceByteIndex, sourceLength, sourceElementSize, targetType, sourceType,
+                            sourceInteropByteBuffer, targetInteropByteBuffer, distinctBuffers, node,
+                            getBufferElementNode, setBufferElementNode, bothArraysBranch, sameArrayBranch, copyTypedArrayElementsFromInteropBufferNode);
+        }
+
+        /**
          * Also used for integer element types that only differ in signedness (or clamping), where
          * the elementwise conversion would preserve all bits, too.
          */
-        @Specialization(guards = {"isBytewiseCopy(targetType, sourceType, distinctBuffers)"})
+        @Specialization(guards = {"isBytewiseCopy(targetType, sourceType, distinctBuffers)"}, replaces = "copySameType")
         static void copyBytewise(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
                         int targetByteIndex, int sourceByteIndex, int sourceLength,
                         @SuppressWarnings("unused") int targetElementSize, int sourceElementSize,
@@ -753,6 +776,23 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
                         @Cached @Shared InlinedConditionProfile bothArraysBranch,
                         @Cached @Shared InlinedBranchProfile sameArrayBranch,
                         @Cached @Shared CopyTypedArrayElementsFromInteropBufferNode copyTypedArrayElementsFromInteropBufferNode) {
+            copyBytes(targetBuffer, sourceBuffer, targetByteIndex, sourceByteIndex, sourceLength, sourceElementSize, targetType, sourceType,
+                            sourceInteropByteBuffer, targetInteropByteBuffer, distinctBuffers, node,
+                            getBufferElementNode, setBufferElementNode, bothArraysBranch, sameArrayBranch, copyTypedArrayElementsFromInteropBufferNode);
+        }
+
+        private static void copyBytes(JSArrayBufferObject targetBuffer, JSArrayBufferObject sourceBuffer,
+                        int targetByteIndex, int sourceByteIndex, int sourceLength, int sourceElementSize,
+                        TypedArray targetType, TypedArray sourceType,
+                        ByteBuffer sourceInteropByteBuffer,
+                        ByteBuffer targetInteropByteBuffer,
+                        boolean distinctBuffers,
+                        Node node,
+                        GetBufferElementTypeDispatchNode getBufferElementNode,
+                        SetBufferElementTypeDispatchNode setBufferElementNode,
+                        InlinedConditionProfile bothArraysBranch,
+                        InlinedBranchProfile sameArrayBranch,
+                        CopyTypedArrayElementsFromInteropBufferNode copyTypedArrayElementsFromInteropBufferNode) {
             int sourceByteLength = sourceLength * sourceElementSize;
             if (bothArraysBranch.profile(node, targetType.isArray() && sourceType.isArray())) {
                 byte[] sourceByteArray = JSArrayBuffer.getByteArray(sourceBuffer);
