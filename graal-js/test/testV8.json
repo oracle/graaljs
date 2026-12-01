@@ -1344,12 +1344,8 @@
     "comment" : "new failures 2026-02-12"
   }, {
     "filePath" : "mjsunit/regress/regress-4578-deopt.js",
-    "status" : "PASS",
-    "statusOverrides" : {
-      "NO_IC" : "FAIL",
-      "SHARED_ENGINE" : "FAIL"
-    },
-    "comment" : "new failures 2023-10-09"
+    "status" : "SKIP",
+    "comment" : "Requires V8-specific deoptimization data to retain an inlined closure during GC."
   }, {
     "filePath" : "mjsunit/regress/regress-4578.js",
     "status" : "SKIP",

@@ -1492,7 +1492,11 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
 
     public static final class ClassPrototypePropertyGetNode extends LinkedPropertyGetNode {
 
-        @CompilationFinal private JSDynamicObject constantFunction;
+        /**
+         * Weak, so that the cache does not keep the function (a closure and everything reachable
+         * from its lexical environment) alive.
+         */
+        @CompilationFinal private TruffleWeakReference<JSDynamicObject> constantFunctionRef;
         @Child private CreateMethodPropertyNode setConstructor;
         @CompilationFinal private int kind;
         private final CountingConditionProfile prototypeInitializedProfile = CountingConditionProfile.create();
@@ -1502,30 +1506,31 @@ public class PropertyGetNode extends PropertyCacheNode<PropertyGetNode.GetCacheN
         private static final int GENERATOR = 2;
         private static final int ASYNC_GENERATOR = 3;
 
-        private static final JSDynamicObject UNKNOWN_FUN = Undefined.instance;
-        private static final JSDynamicObject GENERIC_FUN = null;
+        private static final TruffleWeakReference<JSDynamicObject> UNKNOWN_FUN = new TruffleWeakReference<>(Undefined.instance);
+        private static final TruffleWeakReference<JSDynamicObject> GENERIC_FUN = null;
 
         public ClassPrototypePropertyGetNode(Property property, ReceiverCheckNode receiverCheck, JSContext context) {
             super(receiverCheck);
             assert JSProperty.isData(property) && isClassPrototypeProperty(property);
-            this.constantFunction = context.isMultiContext() ? GENERIC_FUN : UNKNOWN_FUN;
+            this.constantFunctionRef = context.isMultiContext() ? GENERIC_FUN : UNKNOWN_FUN;
         }
 
         @Override
         protected Object getValue(Object thisObj, Object receiver, Object defaultValue, PropertyGetNode root, boolean guard) {
             JSFunctionObject functionObj = (JSFunctionObject) receiverCheck.getStore(thisObj);
-            JSDynamicObject constantFun = constantFunction;
-            if (constantFun == UNKNOWN_FUN) {
+            TruffleWeakReference<JSDynamicObject> constantFunRef = constantFunctionRef;
+            if (constantFunRef == UNKNOWN_FUN) {
                 CompilerDirectives.transferToInterpreterAndInvalidate();
-                constantFunction = functionObj;
+                constantFunctionRef = new TruffleWeakReference<>(functionObj);
                 // ensure `prototype` is initialized
                 return JSFunction.getClassPrototype(functionObj);
-            } else if (constantFun != GENERIC_FUN) {
+            } else if (constantFunRef != GENERIC_FUN) {
+                JSDynamicObject constantFun = constantFunRef.get();
                 if (constantFun == functionObj) {
                     return JSFunction.getClassPrototypeInitialized((JSFunctionObject) constantFun);
                 } else {
                     CompilerDirectives.transferToInterpreterAndInvalidate();
-                    constantFunction = GENERIC_FUN;
+                    constantFunctionRef = GENERIC_FUN;
                 }
             }
             if (prototypeInitializedProfile.profile(JSFunction.isClassPrototypeInitialized(functionObj))) {
