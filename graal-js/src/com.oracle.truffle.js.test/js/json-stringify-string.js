@@ -116,4 +116,21 @@ for (const first of special) {
     }
 }
 
+// escaped characters close together, then far apart, and back: the runs of characters between them
+// on both sides of the length after which the next escaped character is searched for
+for (const escaped of ['"', "\\", "\n", "\x01"]) {
+    for (const filler of ["a", "ab\u20ac", "x\ud83d\ude00"]) {
+        for (let gap = 0; gap <= 20; gap++) {
+            const run = repeat(filler, gap);
+            check(repeat(run + escaped, (gap + 1) * 40));
+            check(escaped + run + escaped + repeat(filler, 50) + escaped + run + escaped + run);
+            let mixed = "";
+            for (let i = 0; i < 30; i++) {
+                mixed += repeat(filler, i % 3 === 0 ? 40 : gap) + escaped;
+            }
+            check(mixed);
+        }
+    }
+}
+
 check("");

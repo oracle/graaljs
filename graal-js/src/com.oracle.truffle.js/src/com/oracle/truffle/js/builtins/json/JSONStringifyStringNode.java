@@ -525,6 +525,32 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
                     '\\', '\\',
     }, TruffleString.Encoding.UTF_16);
 
+    /**
+     * Escapes are dense where one follows another within this many characters: the characters
+     * after it are then looked at one at a time, this many, before the next escaped character is
+     * searched for.
+     */
+    private static final int DENSE_ESCAPE_SCAN = 8;
+
+    private static boolean isJsonEscapedChar(char ch) {
+        return ch < ' ' || ch == '"' || ch == '\\';
+    }
+
+    /**
+     * Appends the characters from {@code start} to {@code end}, which need no escaping: one character
+     * as a character, which costs less than a substring.
+     */
+    private static void appendUnescaped(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, TruffleString valueStr, int start, int end,
+                    TruffleString.ReadCharUTF16Node readCharNode,
+                    TruffleStringBuilder.AppendCharUTF16Node appendCharNode,
+                    TruffleStringBuilder.AppendSubstringByteIndexNode appendSubstringNode) {
+        if (end - start == 1) {
+            stringBuilderProfile.append(appendCharNode, sb, Strings.charAt(readCharNode, valueStr, start));
+        } else if (end > start) {
+            stringBuilderProfile.appendLen(appendSubstringNode, sb, valueStr, start, end - start);
+        }
+    }
+
     private TruffleStringBuilder jsonQuote(TruffleStringBuilderUTF16 builder, TruffleString valueStr) {
         return jsonQuote(stringBuilderProfile, builder, valueStr,
                         TruffleString.GetCodeRangeNode.getUncached(),
@@ -549,7 +575,27 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
             // Append the parts between the characters that need escaping (control, quote, or
             // backslash) as a whole.
             int pos = 0;
+            boolean dense = false;
             while (pos < length) {
+                if (dense) {
+                    // Where escapes are dense, a search for the next one costs more than it finds:
+                    // after an escape that closely followed another, the characters are looked at
+                    // one at a time, and the search is used again only when none of them needs
+                    // escaping.
+                    int end = Math.min(length, pos + DENSE_ESCAPE_SCAN);
+                    int next = pos;
+                    char ch = 0;
+                    while (next < end && !isJsonEscapedChar(ch = Strings.charAt(readCharNode, valueStr, next))) {
+                        next++;
+                    }
+                    if (next < end) {
+                        appendUnescaped(stringBuilderProfile, sb, valueStr, pos, next, readCharNode, appendCharNode, appendSubstringNode);
+                        jsonQuoteEscapedChar(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
+                        pos = next + 1;
+                        continue;
+                    }
+                    dense = false;
+                }
                 int byteIndex = indexOfEscapedCharNode.execute(valueStr, pos << 1, length << 1, JSON_ESCAPED_CHARS);
                 if (byteIndex < 0) {
                     if (pos == 0) {
@@ -560,10 +606,9 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
                     break;
                 }
                 int escapedPos = byteIndex >> 1;
-                if (escapedPos > pos) {
-                    stringBuilderProfile.appendLen(appendSubstringNode, sb, valueStr, pos, escapedPos - pos);
-                }
+                appendUnescaped(stringBuilderProfile, sb, valueStr, pos, escapedPos, readCharNode, appendCharNode, appendSubstringNode);
                 jsonQuoteEscapedChar(stringBuilderProfile, sb, Strings.charAt(readCharNode, valueStr, escapedPos), appendCharNode, appendStringNode);
+                dense = escapedPos - pos < DENSE_ESCAPE_SCAN;
                 pos = escapedPos + 1;
             }
         } else {
@@ -581,7 +626,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         int i = 0;
         for (; i < length; i++) {
             char ch = Strings.charAt(readCharNode, valueStr, i);
-            if (ch < ' ' || ch == '"' || ch == '\\') {
+            if (isJsonEscapedChar(ch)) {
                 jsonQuoteEscapedChar(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
             } else if (Character.isSurrogate(ch)) {
                 if (Character.isHighSurrogate(ch)) {
