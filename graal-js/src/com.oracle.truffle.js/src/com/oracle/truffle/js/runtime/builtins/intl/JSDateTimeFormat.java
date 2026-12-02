@@ -43,6 +43,7 @@ package com.oracle.truffle.js.runtime.builtins.intl;
 import java.text.AttributedCharacterIterator;
 import java.text.Format;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -115,8 +116,8 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     public static final JSDateTimeFormat INSTANCE = new JSDateTimeFormat();
 
     /**
-     * Maps the upper-case version of a supported time zone to the corresponding case-regularized
-     * canonical ID.
+     * Maps the upper-case version of a supported time zone to its case-regularized ID and its
+     * primary ID.
      */
     private static final LazyValue<UnmodifiableEconomicMap<String, Pair<String, String>>> canonicalTimeZoneIDMap = new LazyValue<>(JSDateTimeFormat::initCanonicalTimeZoneIDMap);
 
@@ -896,14 +897,12 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
             if (nonIANATimeZones.contains(available)) {
                 continue;
             }
-            String canonical = TimeZone.getCanonicalID(available);
-            if ("Etc/UTC".equals(canonical) || "Etc/GMT".equals(canonical)) {
-                canonical = "UTC";
+            String primary = TimeZone.getIanaID(available);
+            if ("Etc/UTC".equals(primary) || "Etc/GMT".equals(primary)) {
+                primary = "UTC";
             }
-            map.put(IntlUtil.toUpperCase(available), new Pair<>(available, canonical));
+            map.put(IntlUtil.toUpperCase(available), new Pair<>(available, primary));
         }
-        map.put(IntlUtil.toUpperCase("Antarctica/McMurdo"), new Pair<>("Antarctica/McMurdo", "Pacific/Auckland"));
-        map.put(IntlUtil.toUpperCase("Antarctica/South_Pole"), new Pair<>("Antarctica/South_Pole", "Pacific/Auckland"));
         return map;
     }
 
@@ -911,6 +910,20 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     public static Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId) {
         String ucTzId = IntlUtil.toUpperCase(tzId);
         return canonicalTimeZoneIDMap.get().get(ucTzId);
+    }
+
+    @TruffleBoundary
+    public static String[] getAvailablePrimaryTimeZoneIdentifiers() {
+        List<String> primaryIdentifiers = new ArrayList<>();
+        for (Pair<String, String> entry : canonicalTimeZoneIDMap.get().getValues()) {
+            String identifier = entry.getFirst();
+            if (identifier.equals(entry.getSecond())) {
+                primaryIdentifiers.add(identifier);
+            }
+        }
+        String[] timeZones = primaryIdentifiers.toArray(String[]::new);
+        Arrays.sort(timeZones);
+        return timeZones;
     }
 
     private static boolean containsOneOf(String suspect, String containees) {
