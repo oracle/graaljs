@@ -56,6 +56,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Parameterized;
 
+import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSLanguageOptions;
 import com.oracle.truffle.js.test.TestHelper;
@@ -131,12 +132,14 @@ public class SandboxPolicyLocaleTest {
     }
 
     private static void assertLocaleAndTimeZone(Context.Builder builder, String locale, String timeZone, int offset) {
-        try (Context context = builder.build()) {
+        try (Context context = builder.option(JSContextOptions.ECMASCRIPT_VERSION_NAME, Integer.toString(JSConfig.ECMAScript2027)).build()) {
             assertEquals(locale, context.eval("js", "new Intl.NumberFormat().resolvedOptions().locale").asString());
             assertEquals(locale, context.eval("js", "new Intl.DateTimeFormat().resolvedOptions().locale").asString());
             String actualTimeZone = context.eval("js", "new Intl.DateTimeFormat().resolvedOptions().timeZone").asString();
             assertEquals(ZoneId.of(timeZone).normalized(), ZoneId.of(actualTimeZone).normalized());
             assertEquals(offset, context.eval("js", "new Date(0).getTimezoneOffset()").asInt());
+            assertEquals(timeZone, context.eval("js", "Temporal.Now.timeZoneId()").asString());
+            assertEquals(timeZone, context.eval("js", "Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(Temporal.Now.timeZoneId()).timeZoneId").asString());
         }
     }
 }

@@ -41,8 +41,11 @@
 package com.oracle.truffle.js.test.builtins;
 
 import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+
+import java.time.ZoneId;
 
 import org.graalvm.polyglot.Context;
 import org.junit.Test;
@@ -50,6 +53,28 @@ import org.junit.Test;
 import com.oracle.truffle.js.test.JSTest;
 
 public class IntlTimeZoneTest extends JSTest {
+
+    @Test
+    public void testDefaultDateTimeFormatTimeZone() {
+        String[][] zones = {
+                        {"Z", "UTC"},
+                        {"UT", "UTC"},
+                        {"Etc/UTC", "UTC"},
+                        {"GMT", "UTC"},
+                        {"US/Eastern", "America/New_York"},
+                        {"Asia/Calcutta", "Asia/Kolkata"},
+                        {"Etc/GMT+5", "Etc/GMT+5"},
+                        {"UTC+05:30", "+05:30"},
+                        {"GMT+05:30", "+05:30"},
+                        {"+05:30", "+05:30"},
+                        {"+05:30:45", "+05:31"}
+        };
+        for (String[] zone : zones) {
+            try (Context context = newContextBuilder(ID).timeZone(ZoneId.of(zone[0])).build()) {
+                assertEquals(zone[0], zone[1], context.eval(ID, "new Intl.DateTimeFormat().resolvedOptions().timeZone").asString());
+            }
+        }
+    }
 
     @Test
     public void testSupportedTimeZonesUsePrimaryIdentifiers() {

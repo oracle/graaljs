@@ -96,6 +96,8 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.time.Year;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -2754,8 +2756,21 @@ public final class TemporalUtil {
         return ns;
     }
 
+    @TruffleBoundary
     public static TruffleString systemTimeZoneIdentifier(JSRealm realm) {
-        return Strings.fromJavaString(realm.getLocalTimeZoneId().getId());
+        ZoneId zone = realm.getLocalTimeZoneId();
+        Pair<String, String> identifier = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(zone.getId());
+        if (identifier != null) {
+            return Strings.fromJavaString(identifier.getSecond());
+        }
+        // Normalization also handles Java's prefixed fixed offsets, such as "UTC+05:30".
+        if (zone.normalized() instanceof ZoneOffset offset && !ZoneOffset.UTC.equals(offset)) {
+            int offsetSeconds = offset.getTotalSeconds();
+            return offsetSeconds % 60 == 0 ? Strings.fromJavaString(offset.getId()) : formatISOTimeZoneOffsetString(offsetSeconds * JSRealm.NANOSECONDS_PER_SECOND);
+        }
+        // A zero offset is UTC. For unrecognized zones with varying or unavailable rules,
+        // UTC is the fallback because Temporal has no equivalent identifier.
+        return UTC;
     }
 
     public static boolean isTemporalInstant(Object obj) {

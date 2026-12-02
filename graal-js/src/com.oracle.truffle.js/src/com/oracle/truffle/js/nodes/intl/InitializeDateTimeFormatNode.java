@@ -61,6 +61,7 @@ import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormatObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
 import com.oracle.truffle.js.runtime.util.Pair;
+import com.oracle.truffle.js.runtime.util.TemporalUtil;
 
 /*
  * https://tc39.github.io/ecma402/#sec-initializedatetimeformat
@@ -252,22 +253,16 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
     }
 
     private Pair<TimeZone, String> toTimeZone(Object timeZoneValue, TruffleString toLocaleStringTimeZone) {
+        TruffleString identifier;
         if (timeZoneValue == Undefined.instance) {
-            if (toLocaleStringTimeZone != null) {
-                return parseAndGetICUTimeZone(toJavaStringNode.execute(toLocaleStringTimeZone));
-            } else {
-                TimeZone timeZone = getRealm().getLocalTimeZone();
-                String tzId = timeZone.getID();
-                return new Pair<>(timeZone, tzId);
-            }
+            identifier = toLocaleStringTimeZone != null ? toLocaleStringTimeZone : TemporalUtil.systemTimeZoneIdentifier(getRealm());
         } else {
             if (toLocaleStringTimeZone != null) {
                 throw Errors.createTypeError("timeZone option not allowed when formatting ZonedDateTime");
             }
-            TruffleString nameTS = toStringNode.executeString(timeZoneValue);
-            String name = toJavaStringNode.execute(nameTS);
-            return parseAndGetICUTimeZone(name);
+            identifier = toStringNode.executeString(timeZoneValue);
         }
+        return parseAndGetICUTimeZone(toJavaStringNode.execute(identifier));
     }
 
     @TruffleBoundary

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,8 @@ package com.oracle.truffle.js.test.runtime;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assume.assumeTrue;
 
+import java.time.ZoneId;
+
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.test.JSTest;
@@ -81,6 +83,14 @@ public class ZoneRulesProviderTest {
             assertResult(context, "date.toLocaleString()", "4/25/2020, 7:13:14\u202fPM");
             assertResult(context, "date.toLocaleTimeString()", "7:13:14\u202fPM");
             assertResult(context, "new Intl.DateTimeFormat('en', { dateStyle: 'long', timeStyle: 'long' }).format(date)", "April 25, 2020 at 7:13:14\u202fPM GMT+7");
+        }
+    }
+
+    @Test
+    public void testTemporalFallbackForUnrecognizedVariableOffsetZone() {
+        ZoneId zone = ZoneId.of(SimpleZoneRulesProvider.VARIABLE_OFFSET_ZONE_ID);
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.TEMPORAL_NAME, "true").timeZone(zone).build()) {
+            assertResult(context, "Temporal.Now.timeZoneId()", "UTC");
         }
     }
 
