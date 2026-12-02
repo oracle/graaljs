@@ -490,7 +490,7 @@ public final class JSContextOptions {
 
     public static final String LOCALE_NAME = JS_OPTION_PREFIX + "locale";
     @Option(name = LOCALE_NAME, category = OptionCategory.EXPERT, stability = OptionStability.STABLE, sandbox = SandboxPolicy.UNTRUSTED, usageSyntax = "<locale>", //
-                    help = "Set the default locale (Unicode BCP 47 locale identifier) to be used for locale-sensitive operations. If empty, Locale.getDefault() will be used.") //
+                    help = "Set the default locale (Unicode BCP 47 locale identifier) to be used for locale-sensitive operations. If empty, en-US is used with CONSTRAINED or stricter sandbox policies, and Locale.getDefault() is used otherwise.") //
     public static final OptionKey<String> LOCALE = new OptionKey<>("", new OptionType<>("Locale", new Function<>() {
         @Override
         public String apply(String tag) {
@@ -501,6 +501,7 @@ public final class JSContextOptions {
             }
         }
     }));
+    @CompilationFinal private String locale;
 
     public static final String FUNCTION_CONSTRUCTOR_CACHE_SIZE_NAME = JS_OPTION_PREFIX + "function-constructor-cache-size";
     @Option(name = FUNCTION_CONSTRUCTOR_CACHE_SIZE_NAME, category = OptionCategory.EXPERT, usageSyntax = "<int>", help = "Maximum size of the parsing cache used by the Function constructor to avoid re-parsing known sources.") //
@@ -863,6 +864,10 @@ public final class JSContextOptions {
         this.zoneRulesBasedTimeZones = readBooleanOption(ZONE_RULES_BASED_TIME_ZONES);
         this.timerResolution = optionValues.hasBeenSet(TIMER_RESOLUTION) ? readLongOption(TIMER_RESOLUTION)
                         : sandboxPolicy.isStricterOrEqual(SandboxPolicy.UNTRUSTED) ? TimeUnit.SECONDS.toNanos(1) : TIMER_RESOLUTION.getDefaultValue();
+        this.locale = LOCALE.getValue(optionValues);
+        if (locale.isEmpty() && sandboxPolicy.isStricterOrEqual(SandboxPolicy.CONSTRAINED)) {
+            this.locale = "en-US";
+        }
         this.agentCanBlock = readBooleanOption(AGENT_CAN_BLOCK);
         this.awaitOptimization = readBooleanOption(AWAIT_OPTIMIZATION);
         this.allowEval = readBooleanOption(ALLOW_EVAL) && !readBooleanOption(DISABLE_EVAL);
@@ -1231,7 +1236,7 @@ public final class JSContextOptions {
     }
 
     public String getLocale() {
-        return LOCALE.getValue(optionValues);
+        return locale;
     }
 
     public String getCharset() {

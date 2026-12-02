@@ -104,14 +104,14 @@ def _graal_js_gate_runner(args, tasks):
 
     with Task('UnitTests', tasks, tags=[GraalJsDefaultTags.default, GraalJsDefaultTags.all, GraalJsDefaultTags.coverage], report=True) as t:
         if t:
-            sandboxPolicyOptionsTest = 'com.oracle.truffle.js.test.polyglot.SandboxPolicyOptionsTest'
-            standardUnitTestSuites = '^(?!' + webassemblyTestSuite + '|' + re.escape(sandboxPolicyOptionsTest) + '$)'
+            sandboxPolicyTests = re.escape('com.oracle.truffle.js.test.polyglot.SandboxPolicy') + '.*Test$'
+            standardUnitTestSuites = '^(?!' + webassemblyTestSuite + '|' + sandboxPolicyTests + ')'
 
             unittest(commonOptions + ['--regex', standardUnitTestSuites, '-Dpolyglot.js.bci=false'], test_report_tags={'task': t.title})
             unittest(commonOptions + ['--regex', standardUnitTestSuites, '-Dpolyglot.js.bci=true'], test_report_tags={'task': t.title})
 
-            # Sandbox option validation must not be run with experimental options.
-            unittest(commonOptions + [sandboxPolicyOptionsTest], test_report_tags={'task': t.title})
+            # Sandbox policy tests must not be run with the TRUSTED-only experimental options.
+            unittest(commonOptions + ['--regex', sandboxPolicyTests], test_report_tags={'task': t.title})
             unittest(commonOptions + ['--regex', 'ZoneRulesProviderTest', '-Djava.time.zone.DefaultZoneRulesProvider=com.oracle.truffle.js.test.runtime.SimpleZoneRulesProvider'], test_report_tags={'task': t.title})
 
     with Task('WebAssemblyTests', tasks, tags=[GraalJsDefaultTags.webassembly, GraalJsDefaultTags.all, GraalJsDefaultTags.coverage], report=True) as t:
