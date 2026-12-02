@@ -149,7 +149,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
             } else if (Strings.equals(IntlUtil.KEY_NUMBERING_SYSTEM, key)) {
                 list = IntlUtil.availableNumberingSystems(getContext());
             } else if (Strings.equals(IntlUtil.KEY_TIME_ZONE, key)) {
-                list = JSDateTimeFormat.getAvailablePrimaryTimeZoneIdentifiers();
+                list = JSDateTimeFormat.getAvailablePrimaryTimeZoneIdentifiers(getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             } else if (Strings.equals(IntlUtil.KEY_UNIT, key)) {
                 list = IntlUtil.availableUnits();
             } else {

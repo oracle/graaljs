@@ -60,11 +60,15 @@ import java.util.TreeMap;
 public class SimpleZoneRulesProvider extends ZoneRulesProvider {
 
     static final String VARIABLE_OFFSET_ZONE_ID = "Test/VariableOffset";
+    static final String NON_TEMPORAL_ZONE_ID = "Test~FixedOffset";
 
     @Override
     protected Set<String> provideZoneIds() {
         Set<String> zoneIds = new HashSet<>(Arrays.asList(TimeZone.getAvailableIDs()));
+        zoneIds.remove("Europe/Kyiv");
+        zoneIds.remove("Europe/Paris");
         zoneIds.add(VARIABLE_OFFSET_ZONE_ID);
+        zoneIds.add(NON_TEMPORAL_ZONE_ID);
         return zoneIds;
     }
 

@@ -83,6 +83,7 @@ public final class TemporalParser {
     private static final String patternDateSpecYearMonth = "^([0-9]{4}|[+-][0-9]{6})-?(0[1-9]|1[0-2])";
     private static final String patternDateSpecMonthDay = "^(?:--)?(0[1-9]|1[012])-?(0[1-9]|[12][0-9]|3[01])";
     private static final String patternTimeZoneIANAName = "^[A-Za-z._][A-Za-z._0-9+-]*(?:/[A-Za-z._][A-Za-z._0-9+-]*)*";
+    private static final Pattern namedTimeZonePattern = Pattern.compile(patternTimeZoneIANAName);
     // LowercaseAlpha [a-z]
     // AKeyLeadingChar [a-z_]
     // AKeyChar [0-9a-z_-]
@@ -273,6 +274,10 @@ public final class TemporalParser {
             return true;
         }
         return false;
+    }
+
+    public static boolean isNamedTimeZoneIdentifier(String identifier) {
+        return namedTimeZonePattern.matcher(identifier).matches();
     }
 
     public JSTemporalParserRecord parseTimeZoneNumericUTCOffset() {

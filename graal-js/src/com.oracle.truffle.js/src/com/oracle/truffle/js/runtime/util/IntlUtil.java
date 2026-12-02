@@ -90,6 +90,7 @@ import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSDate;
 import com.oracle.truffle.js.runtime.builtins.JSOrdinary;
+import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
 import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
@@ -893,22 +894,33 @@ public final class IntlUtil {
         }
     }
 
-    @TruffleBoundary
     public static TimeZone getICUTimeZone(String tzId, JSContext context) {
+        return getICUTimeZone(tzId, context.getLanguageOptions().zoneRulesBasedTimeZones());
+    }
+
+    @TruffleBoundary
+    public static TimeZone getICUTimeZone(String tzId, boolean zoneRulesBasedTimeZones) {
         assert tzId != null;
-        if (context.getLanguageOptions().zoneRulesBasedTimeZones()) {
+        if (zoneRulesBasedTimeZones) {
             ZoneRules rules;
             try {
                 rules = ZoneRulesProvider.getRules(tzId, false);
             } catch (ZoneRulesException ex) {
-                String id = switch (tzId) {
+                Set<String> zoneRuleIds = ZoneRulesProvider.getAvailableZoneIds();
+                String fallbackId = switch (tzId) {
                     case "EST" -> "America/Panama";
                     case "MST" -> "America/Phoenix";
                     case "HST" -> "Pacific/Honolulu";
                     case "ROC" -> "Asia/Taipei";
                     default -> "Etc/" + tzId;
                 };
-                rules = ZoneRulesProvider.getRules(id, false);
+                if (!zoneRuleIds.contains(fallbackId)) {
+                    fallbackId = JSDateTimeFormat.findZoneRulesProviderTimeZoneId(JSDateTimeFormat.getPrimaryTimeZoneIdentifier(tzId), zoneRuleIds);
+                    if (fallbackId == null) {
+                        throw ex;
+                    }
+                }
+                rules = ZoneRulesProvider.getRules(fallbackId, false);
             }
             return new ZoneRulesBasedTimeZone(tzId, rules);
         } else {

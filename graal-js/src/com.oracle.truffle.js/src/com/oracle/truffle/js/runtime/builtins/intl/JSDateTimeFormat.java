@@ -42,9 +42,11 @@ package com.oracle.truffle.js.runtime.builtins.intl;
 
 import java.text.AttributedCharacterIterator;
 import java.text.Format;
+import java.time.zone.ZoneRulesProvider;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,6 +107,7 @@ import com.oracle.truffle.js.runtime.util.IntlUtil;
 import com.oracle.truffle.js.runtime.util.LazyValue;
 import com.oracle.truffle.js.runtime.util.Pair;
 import com.oracle.truffle.js.runtime.util.TemporalConstants;
+import com.oracle.truffle.js.runtime.util.TemporalParser;
 import com.oracle.truffle.js.runtime.util.TemporalUtil;
 
 public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorFactory.Default.WithFunctions, PrototypeSupplier {
@@ -907,21 +910,72 @@ public final class JSDateTimeFormat extends JSNonProxy implements JSConstructorF
     }
 
     @TruffleBoundary
-    public static Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId) {
+    private static Pair<String, String> getNamedTimeZoneIdentifier(String tzId) {
         String ucTzId = IntlUtil.toUpperCase(tzId);
         return canonicalTimeZoneIDMap.get().get(ucTzId);
     }
 
     @TruffleBoundary
-    public static String[] getAvailablePrimaryTimeZoneIdentifiers() {
-        List<String> primaryIdentifiers = new ArrayList<>();
-        for (Pair<String, String> entry : canonicalTimeZoneIDMap.get().getValues()) {
-            String identifier = entry.getFirst();
-            if (identifier.equals(entry.getSecond())) {
-                primaryIdentifiers.add(identifier);
+    public static String getPrimaryTimeZoneIdentifier(String tzId) {
+        Pair<String, String> entry = getNamedTimeZoneIdentifier(tzId);
+        return entry == null ? tzId : entry.getSecond();
+    }
+
+    @TruffleBoundary
+    public static Pair<String, String> getAvailableNamedTimeZoneIdentifier(String tzId, boolean zoneRulesBasedTimeZones) {
+        Pair<String, String> entry = getNamedTimeZoneIdentifier(tzId);
+        if (!zoneRulesBasedTimeZones) {
+            return entry;
+        }
+        String primaryId = entry == null ? tzId : entry.getSecond();
+        String providerId = findZoneRulesProviderTimeZoneId(primaryId, ZoneRulesProvider.getAvailableZoneIds());
+        if (providerId == null) {
+            return null;
+        }
+        return entry == null ? new Pair<>(providerId, providerId) : entry;
+    }
+
+    private static boolean isProviderTimeZoneIdentifier(String tzId) {
+        // Java interprets these spellings as fixed zero offsets.
+        return !"Z".equalsIgnoreCase(tzId) && !"UT".equalsIgnoreCase(tzId) && TemporalParser.isNamedTimeZoneIdentifier(tzId);
+    }
+
+    public static String findZoneRulesProviderTimeZoneId(String primaryId, Set<String> zoneRuleIds) {
+        if (zoneRuleIds.contains(primaryId) && getNamedTimeZoneIdentifier(primaryId) != null) {
+            return primaryId;
+        }
+        if (!isProviderTimeZoneIdentifier(primaryId)) {
+            return null;
+        }
+        // Choose a stable alias when the provider has rules under multiple names.
+        String alias = null;
+        for (String zoneRuleId : zoneRuleIds) {
+            String candidate = getPrimaryTimeZoneIdentifier(zoneRuleId);
+            if (primaryId.equalsIgnoreCase(candidate) && isProviderTimeZoneIdentifier(candidate) && (alias == null || zoneRuleId.compareTo(alias) < 0)) {
+                alias = zoneRuleId;
             }
         }
-        String[] timeZones = primaryIdentifiers.toArray(String[]::new);
+        return alias;
+    }
+
+    @TruffleBoundary
+    public static String[] getAvailablePrimaryTimeZoneIdentifiers(boolean zoneRulesBasedTimeZones) {
+        Map<String, String> primaryIdentifiers = new HashMap<>();
+        if (zoneRulesBasedTimeZones) {
+            for (String zoneRuleId : ZoneRulesProvider.getAvailableZoneIds()) {
+                String primaryId = getPrimaryTimeZoneIdentifier(zoneRuleId);
+                if (isProviderTimeZoneIdentifier(primaryId)) {
+                    primaryIdentifiers.merge(IntlUtil.toUpperCase(primaryId), primaryId, (first, second) -> first.compareTo(second) <= 0 ? first : second);
+                }
+            }
+        } else {
+            for (Pair<String, String> entry : canonicalTimeZoneIDMap.get().getValues()) {
+                if (entry.getFirst().equals(entry.getSecond())) {
+                    primaryIdentifiers.put(entry.getFirst(), entry.getFirst());
+                }
+            }
+        }
+        String[] timeZones = primaryIdentifiers.values().toArray(String[]::new);
         Arrays.sort(timeZones);
         return timeZones;
     }

@@ -253,30 +253,31 @@ public abstract class InitializeDateTimeFormatNode extends JavaScriptBaseNode {
     }
 
     private Pair<TimeZone, String> toTimeZone(Object timeZoneValue, TruffleString toLocaleStringTimeZone) {
+        boolean zoneRulesBasedTimeZones = context.getLanguageOptions().zoneRulesBasedTimeZones();
         TruffleString identifier;
         if (timeZoneValue == Undefined.instance) {
-            identifier = toLocaleStringTimeZone != null ? toLocaleStringTimeZone : TemporalUtil.systemTimeZoneIdentifier(getRealm());
+            identifier = toLocaleStringTimeZone != null ? toLocaleStringTimeZone : TemporalUtil.systemTimeZoneIdentifier(getRealm(), zoneRulesBasedTimeZones);
         } else {
             if (toLocaleStringTimeZone != null) {
                 throw Errors.createTypeError("timeZone option not allowed when formatting ZonedDateTime");
             }
             identifier = toStringNode.executeString(timeZoneValue);
         }
-        return parseAndGetICUTimeZone(toJavaStringNode.execute(identifier));
+        return parseAndGetICUTimeZone(toJavaStringNode.execute(identifier), zoneRulesBasedTimeZones);
     }
 
     @TruffleBoundary
-    private Pair<TimeZone, String> parseAndGetICUTimeZone(String name) {
+    private static Pair<TimeZone, String> parseAndGetICUTimeZone(String name, boolean zoneRulesBasedTimeZones) {
         TimeZone timeZone;
         String tzId;
         tzId = maybeParseAndFormatTimeZoneOffset(name);
         if (tzId == null) {
-            Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(name);
+            Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(name, zoneRulesBasedTimeZones);
             if (pair == null) {
                 throw Errors.createRangeErrorInvalidTimeZone(name);
             }
             tzId = pair.getFirst();
-            timeZone = IntlUtil.getICUTimeZone(pair.getSecond(), context);
+            timeZone = IntlUtil.getICUTimeZone(pair.getSecond(), zoneRulesBasedTimeZones);
         } else {
             timeZone = IntlUtil.getICUTimeZoneForOffset(tzId);
         }

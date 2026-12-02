@@ -47,6 +47,7 @@ import java.time.ZoneId;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.test.JSTest;
 import org.graalvm.polyglot.Context;
 import org.junit.Before;
@@ -87,10 +88,75 @@ public class ZoneRulesProviderTest {
     }
 
     @Test
+    public void testSupportedTimeZones() {
+        try (Context context = newTemporalContext("Europe/Prague")) {
+            context.eval(JavaScriptLanguage.ID, "const timeZones = Intl.supportedValuesOf('timeZone');");
+            assertResult(context, "timeZones.includes('UTC')", "true");
+            assertResult(context, "timeZones.includes('Europe/Kyiv')", "true");
+            assertResult(context, "timeZones.includes('Europe/Kiev')", "false");
+            assertResult(context, "timeZones.includes('Europe/Paris')", "false");
+            assertResult(context, "timeZones.includes('" + SimpleZoneRulesProvider.NON_TEMPORAL_ZONE_ID + "')", "false");
+            assertResult(context, "timeZones.every(timeZone => new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions().timeZone === timeZone)", "true");
+            assertRangeError(context, "new Intl.DateTimeFormat('en', { timeZone: 'Europe/Paris' })");
+            assertRangeError(context, "new Temporal.ZonedDateTime(0n, 'Europe/Paris')");
+            assertRangeError(context, "Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO('Europe/Paris')");
+        }
+    }
+
+    @Test
+    public void testRenamedTimeZone() {
+        try (Context context = newTemporalContext("Europe/Kiev")) {
+            context.eval(JavaScriptLanguage.ID, """
+                            const defaultFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium' });
+                            const explicitFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'Europe/Kiev' });
+                            const primaryFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'Europe/Kyiv' });
+                            """);
+            assertResult(context, "defaultFormat.resolvedOptions().timeZone", "Europe/Kyiv");
+            assertResult(context, "defaultFormat.format(0)", "07:00:00");
+            assertResult(context, "explicitFormat.format(0)", "07:00:00");
+            assertResult(context, "primaryFormat.format(0)", "07:00:00");
+            assertResult(context, "Temporal.Now.timeZoneId()", "Europe/Kyiv");
+            assertResult(context, "Temporal.Now.zonedDateTimeISO().offset", "+07:00");
+            assertResult(context, "new Temporal.ZonedDateTime(0n, 'Europe/Kyiv').offset", "+07:00");
+            assertResult(context, "Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO('Europe/Kyiv').offset", "+07:00");
+        }
+    }
+
+    @Test
+    public void testProviderOnlyTimeZone() {
+        String zone = SimpleZoneRulesProvider.VARIABLE_OFFSET_ZONE_ID;
+        try (Context context = newTemporalContext(zone)) {
+            context.eval(JavaScriptLanguage.ID, """
+                            const id = Temporal.Now.timeZoneId();
+                            const times = [0, Date.UTC(2000, 0, 1)];
+                            const defaultFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium' });
+                            const explicitFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: id.toLowerCase() });
+                            const zoned = times.map(ms => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(id.toLowerCase()));
+                            """);
+            assertResult(context, "id", zone);
+            assertResult(context, "Intl.supportedValuesOf('timeZone').includes(id)", "true");
+            for (String formatter : new String[]{"defaultFormat", "explicitFormat"}) {
+                assertResult(context, formatter + ".resolvedOptions().timeZone", zone);
+                assertResult(context, "times.map(" + formatter + ".format).join()", "07:00:00,08:00:00");
+            }
+            assertResult(context, "times.map(ms => new Date(ms).getTimezoneOffset()).join()", "-420,-480");
+            assertResult(context, "zoned.map(value => value.offset).join()", "+07:00,+08:00");
+            assertResult(context, "Temporal.ZonedDateTime.from(zoned[1].toString()).equals(zoned[1])", "true");
+            assertResult(context, "zoned[1].equals(zoned[1].withTimeZone('UTC'))", "false");
+        }
+    }
+
+    private static Context newTemporalContext(String zone) {
+        return JSTest.newContextBuilder().option(JSContextOptions.ZONE_RULES_BASED_TIME_ZONES_NAME, "true").option(JSContextOptions.TEMPORAL_NAME, "true").timeZone(ZoneId.of(zone)).build();
+    }
+
+    @Test
     public void testTemporalFallbackForUnrecognizedVariableOffsetZone() {
         ZoneId zone = ZoneId.of(SimpleZoneRulesProvider.VARIABLE_OFFSET_ZONE_ID);
         try (Context context = JSTest.newContextBuilder().option(JSContextOptions.TEMPORAL_NAME, "true").timeZone(zone).build()) {
             assertResult(context, "Temporal.Now.timeZoneId()", "UTC");
+            assertResult(context, "Intl.supportedValuesOf('timeZone').includes('" + zone.getId() + "')", "false");
+            assertRangeError(context, "new Intl.DateTimeFormat('en', { timeZone: '" + zone.getId() + "' })");
         }
     }
 
@@ -106,6 +172,10 @@ public class ZoneRulesProviderTest {
     private static void assertResult(Context context, String code, String expectedResult) {
         String actualResult = context.eval(JavaScriptLanguage.ID, code).toString();
         assertEquals(expectedResult, actualResult);
+    }
+
+    private static void assertRangeError(Context context, String code) {
+        JSTest.assertThrows(() -> context.eval(JavaScriptLanguage.ID, code), JSErrorType.RangeError);
     }
 
 }
