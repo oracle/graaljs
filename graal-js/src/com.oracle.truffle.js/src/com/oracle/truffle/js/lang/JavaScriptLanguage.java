@@ -40,7 +40,6 @@
  */
 package com.oracle.truffle.js.lang;
 
-import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Objects;
@@ -252,8 +251,9 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
         public Object execute(VirtualFrame frame) {
             JSRealm realm = JSRealm.get(this);
             assert realm.getContext() == context : "unexpected JSContext";
+            JSAgent agent = realm.getAgent();
             try {
-                interopBoundaryEnter(realm);
+                interopBoundaryEnter(agent);
                 Object[] arguments = frame.getArguments();
                 for (int i = 0; i < arguments.length; i++) {
                     arguments[i] = importValueNode.executeWithTarget(arguments[i]);
@@ -262,7 +262,7 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
                 Object result = JSFunction.callDirectInFunctionRealm(directCallNode, arguments);
                 return exportValueNode.execute(result);
             } finally {
-                interopBoundaryExit(realm);
+                interopBoundaryExit(agent);
             }
         }
 
@@ -559,15 +559,14 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     }
 
     @SuppressWarnings("static-method")
-    public void interopBoundaryEnter(JSRealm realm) {
-        realm.getAgent().interopBoundaryEnter();
+    public void interopBoundaryEnter(JSAgent agent) {
+        agent.interopBoundaryEnter();
     }
 
-    public void interopBoundaryExit(JSRealm realm) {
-        JSAgent agent = realm.getAgent();
+    public void interopBoundaryExit(JSAgent agent) {
         if (agent.interopBoundaryExit() && !promiseJobsQueueEmptyAssumption.isValid()) {
             if (getJSContext().getLanguageOptions().testV8Mode()) {
-                processTestV8TaskQueue(realm);
+                processTestV8TaskQueue(agent);
             } else {
                 agent.processAllPromises(true);
             }
@@ -575,9 +574,8 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
     }
 
     @TruffleBoundary
-    private static void processTestV8TaskQueue(JSRealm realm) {
-        JSAgent agent = realm.getAgent();
-        Deque<JobCallback> taskQueue = getTestV8TaskQueue(realm);
+    private static void processTestV8TaskQueue(JSAgent agent) {
+        Deque<JobCallback> taskQueue = agent.getTestV8TaskQueue();
         int tasksUntilCleanup = agent.hasPendingFinalizers() ? taskQueue.size() : -1;
         while (true) {
             agent.processAllPromises(false);
@@ -606,16 +604,6 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
                 tasksUntilCleanup = taskQueue.size();
             }
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Deque<JobCallback> getTestV8TaskQueue(JSRealm realm) {
-        Deque<JobCallback> taskQueue = (Deque<JobCallback>) realm.getEmbedderData();
-        if (taskQueue == null) {
-            taskQueue = new ArrayDeque<>();
-            realm.setEmbedderData(taskQueue);
-        }
-        return taskQueue;
     }
 
     public Assumption getPromiseJobsQueueEmptyAssumption() {
