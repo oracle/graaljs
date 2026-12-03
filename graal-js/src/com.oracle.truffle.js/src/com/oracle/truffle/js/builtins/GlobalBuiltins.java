@@ -265,7 +265,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
                 case readline:
                     return JSGlobalReadLineNodeGen.create(context, builtin, false, new JavaScriptNode[]{JSConstantNode.createUndefined()});
                 case read:
-                    return JSGlobalReadFullyNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                    return JSGlobalReadFullyNodeGen.create(context, builtin, true, args().fixedArgs(1).varArgs().createArgumentNodes(context));
                 case readbuffer:
                     return JSGlobalReadBufferNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
             }
@@ -386,7 +386,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
                 case readLine:
                     return JSGlobalReadLineNodeGen.create(context, builtin, true, args().fixedArgs(1).createArgumentNodes(context));
                 case readFully:
-                    return JSGlobalReadFullyNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                    return JSGlobalReadFullyNodeGen.create(context, builtin, false, args().fixedArgs(1).varArgs().createArgumentNodes(context));
                 case parseToJSON:
                     return GlobalNashornExtensionParseToJSONNodeGen.create(context, builtin, args().fixedArgs(3).createArgumentNodes(context));
                 case exec:
@@ -1657,17 +1657,26 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
      */
     public abstract static class JSGlobalReadFullyNode extends JSBuiltinNode {
         private static final int BUFFER_SIZE = 2048;
+        private static final TruffleString BINARY = Strings.constant("binary");
+        private final boolean supportsBinary;
 
-        public JSGlobalReadFullyNode(JSContext context, JSBuiltin builtin) {
+        public JSGlobalReadFullyNode(JSContext context, JSBuiltin builtin, boolean supportsBinary) {
             super(context, builtin);
+            this.supportsBinary = supportsBinary;
         }
 
         @Specialization
         @TruffleBoundary(transferToInterpreterOnException = false)
-        protected TruffleString read(Object fileParam) {
-            TruffleFile file = getFileFromArgument(fileParam, getRealm().getEnv());
+        protected Object read(Object fileParam, Object[] arguments) {
+            JSRealm realm = getRealm();
+            TruffleFile file = getFileFromArgument(fileParam, realm.getEnv());
+            // d8 recognizes the format argument only when exactly two arguments were supplied.
+            boolean binary = supportsBinary && arguments.length == 1 && Strings.equals(JSRuntime.toString(arguments[0]), BINARY);
 
             try {
+                if (binary) {
+                    return JSGlobalReadBufferNode.readImpl(getContext(), realm, file);
+                }
                 return readImpl(file.newBufferedReader());
             } catch (Exception ex) {
                 throw Errors.createErrorFromException(ex);
@@ -1705,19 +1714,20 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             TruffleFile file = getFileFromArgument(fileParam, realm.getEnv());
 
             try {
-                final byte[] bytes = file.readAllBytes();
-
-                final JSDynamicObject arrayBuffer;
-                if (getContext().isOptionDirectByteBuffer()) {
-                    ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
-                    buffer.put(0, bytes);
-                    arrayBuffer = JSArrayBuffer.createDirectArrayBuffer(getContext(), realm, buffer);
-                } else {
-                    arrayBuffer = JSArrayBuffer.createArrayBuffer(getContext(), realm, bytes);
-                }
-                return arrayBuffer;
+                return readImpl(getContext(), realm, file);
             } catch (Exception ex) {
                 throw Errors.createErrorFromException(ex);
+            }
+        }
+
+        private static JSDynamicObject readImpl(JSContext context, JSRealm realm, TruffleFile file) throws IOException {
+            byte[] bytes = file.readAllBytes();
+            if (context.isOptionDirectByteBuffer()) {
+                ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
+                buffer.put(0, bytes);
+                return JSArrayBuffer.createDirectArrayBuffer(context, realm, buffer);
+            } else {
+                return JSArrayBuffer.createArrayBuffer(context, realm, bytes);
             }
         }
     }

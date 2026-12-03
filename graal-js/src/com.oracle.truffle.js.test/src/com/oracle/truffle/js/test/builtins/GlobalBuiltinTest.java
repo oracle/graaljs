@@ -47,13 +47,18 @@ import static org.junit.Assert.fail;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.io.IOAccess;
+import org.junit.Assert;
 import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -65,6 +70,62 @@ import com.oracle.truffle.js.test.JSTest;
  * Tests for the global builtin.
  */
 public class GlobalBuiltinTest extends JSTest {
+
+    @Test
+    public void testReadModes() throws IOException {
+        Path file = Files.createTempFile("graaljs-read-", ".txt");
+        try {
+            Files.writeString(file, "h\u00e9llo", StandardCharsets.UTF_8);
+            try (Context context = JSTest.newContextBuilder().allowIO(IOAccess.ALL).option(JSContextOptions.SHELL_NAME, "true").option(JSContextOptions.SCRIPTING_NAME, "true").build()) {
+                context.getBindings("js").putMember("file", file.toString());
+                for (String args : List.of("file", "file, undefined", "file, 'utf-8'", "file, 'binary', true")) {
+                    assertEquals("h\u00e9llo", context.eval("js", "read(" + args + ")").asString());
+                }
+                assertTrue(context.eval("js", "read(file, { toString() { return 'binary'; } }) instanceof ArrayBuffer").asBoolean());
+                assertEquals("h\u00e9llo", context.eval("js", "readFully(file, 'binary')").asString());
+                context.eval("js", "var mode = { toString() { throw 42; } };");
+                assertEquals("h\u00e9llo", context.eval("js", "read(file, mode, true)").asString());
+                assertEquals("h\u00e9llo", context.eval("js", "readFully(file, mode)").asString());
+                assertEquals(42, context.eval("js", "(() => { try { read(file, mode); } catch (e) { return e; } })()").asInt());
+                Assert.assertThrows(PolyglotException.class, () -> context.eval("js", "read(file, Symbol())"));
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    public void testReadBinary() throws IOException {
+        Path file = Files.createTempFile("graaljs-read-", ".bin");
+        try {
+            for (boolean direct : List.of(false, true)) {
+                Files.write(file, new byte[]{0, 1, 127, (byte) 128, (byte) 255});
+                try (Context context = JSTest.newContextBuilder().allowIO(IOAccess.ALL).option(JSContextOptions.SHELL_NAME, "true").option(JSContextOptions.DIRECT_BYTE_BUFFER_NAME, Boolean.toString(
+                                direct)).build()) {
+                    context.getBindings("js").putMember("file", file.toString());
+                    assertTrue(context.eval("js", "read(file, 'binary') instanceof ArrayBuffer").asBoolean());
+                    assertEquals("0,1,127,128,255", context.eval("js", "Array.from(new Uint8Array(read(file, 'binary'))).join(',')").asString());
+                    assertEquals("0,1,127,128,255", context.eval("js", "Array.from(new Uint8Array(readbuffer(file))).join(',')").asString());
+                    Files.write(file, new byte[0]);
+                    assertEquals(0, context.eval("js", "read(file, 'binary').byteLength").asInt());
+                }
+            }
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    @Test
+    public void testReadRequiresIOAccess() throws IOException {
+        Path file = Files.createTempFile("graaljs-read-", ".txt");
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.SHELL_NAME, "true").build()) {
+            context.getBindings("js").putMember("file", file.toString());
+            Assert.assertThrows(PolyglotException.class, () -> context.eval("js", "read(file)"));
+            Assert.assertThrows(PolyglotException.class, () -> context.eval("js", "read(file, 'binary')"));
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
 
     @Test
     public void testParseInt() {
