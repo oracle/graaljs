@@ -48,6 +48,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.Test;
 
@@ -104,11 +105,13 @@ public class MultiContextShapeTest {
                         "/(?<group>a)|(?<group>b)/.exec('b').groups"
         };
         for (String expression : expressions) {
+            // Keep the source alive across contexts so GC cannot evict the parsed code.
+            Source source = createSource(expression);
             try (Engine engine = JSTest.newEngineBuilder().build()) {
                 Shape previousShape = null;
                 for (int i = 0; i < 2; i++) {
                     try (Context context = JSTest.newContextBuilder().engine(engine).build()) {
-                        Shape shape = evalWithoutInterop(context, expression).getShape();
+                        Shape shape = evalWithoutInterop(context, source).getShape();
                         assertTrue(shape.getProperty(Strings.constant("group")).getLocation().isConstant());
                         if (previousShape != null) {
                             assertSame(previousShape, shape);
@@ -154,9 +157,17 @@ public class MultiContextShapeTest {
         }
     }
 
-    private static JSDynamicObject evalWithoutInterop(Context context, String expression) {
+    private static Source createSource(String expression) {
         // Exporting the groups object to interop materializes its lazy properties.
-        context.eval(ID, "globalThis._testObject = " + expression + "; void 0");
+        return Source.create(ID, "globalThis._testObject = " + expression + "; void 0");
+    }
+
+    private static JSDynamicObject evalWithoutInterop(Context context, String expression) {
+        return evalWithoutInterop(context, createSource(expression));
+    }
+
+    private static JSDynamicObject evalWithoutInterop(Context context, Source source) {
+        context.eval(source);
         return (JSDynamicObject) JSObject.get(JavaScriptLanguage.getJSRealm(context).getGlobalObject(), Strings.constant("_testObject"));
     }
 
