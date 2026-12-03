@@ -88,6 +88,47 @@ if (typeof WebAssembly !== 'undefined') {
                 ...section(3, functions), ...section(7, exports), ...section(10, code)]);
         }
 
+        function modulesForCloning() {
+            // (import "strings" "hello" (global $hello externref)) (export "value" (global $hello))
+            const imports = [1, ...wasmString('strings'), ...wasmString('hello'), 3, 0x6f, 0];
+            const exports = [1, ...wasmString('value'), 3, 0];
+            const constants = new Uint8Array([...emptyModule, ...section(2, imports), ...section(7, exports)]);
+            const bytes = jsStringLengthModule();
+            return [new WebAssembly.Module(bytes, {builtins: ['js-string']}), new WebAssembly.Module(bytes),
+                new WebAssembly.Module(constants, {importedStringConstants: 'strings'})];
+        }
+
+        function checkClonedModules([builtin, ordinary, constants]) {
+            assert.strictEqual(WebAssembly.Module.imports(builtin).length, 0);
+            assert.strictEqual(new WebAssembly.Instance(builtin, {}).exports.length('abc'), 3);
+            assert.strictEqual(WebAssembly.Module.imports(ordinary).length, 1);
+            assert.throws(() => new WebAssembly.Instance(ordinary, {}), TypeError);
+            assert.strictEqual(WebAssembly.Module.imports(constants).length, 0);
+            assert.strictEqual(new WebAssembly.Instance(constants, {}).exports.value.value, 'hello');
+        }
+
+        it('preserves compile options through structuredClone', function () {
+            checkClonedModules(structuredClone(modulesForCloning()));
+        });
+
+        it('preserves compile options across a worker round trip', async function () {
+            this.timeout(20000);
+            const { Worker } = require('node:worker_threads');
+            const { once } = require('node:events');
+            const worker = new Worker(`
+                const { parentPort } = require('node:worker_threads');
+                parentPort.once('message', modules => parentPort.postMessage(modules));
+            `, {eval: true});
+            try {
+                const reply = once(worker, 'message');
+                worker.postMessage(modulesForCloning());
+                const [modules] = await reply;
+                checkClonedModules(modules);
+            } finally {
+                await worker.terminate();
+            }
+        });
+
         function response(bytes) {
             return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'application/wasm' } });
         }
