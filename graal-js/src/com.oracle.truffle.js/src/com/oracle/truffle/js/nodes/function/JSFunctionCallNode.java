@@ -1069,7 +1069,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
          * replaced by a function data cache entry as soon as another instance of the same function
          * is called (see {@link JSFunctionCallNode#specializeDirectCallInstance}).
          */
-        private final TruffleWeakReference<Object> functionRef;
+        private final TruffleWeakReference<JSFunctionObject> functionRef;
         private final JSFunctionData functionData;
 
         FunctionInstanceCacheNode(JSFunctionObject functionObj, CallTarget callTarget, byte flags) {
@@ -1080,7 +1080,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         protected boolean accept(Object function) {
-            return functionRef.refersTo(function);
+            return functionRef.get() == function;
         }
 
         @Override
