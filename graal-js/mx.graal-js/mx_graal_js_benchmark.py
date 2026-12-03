@@ -25,7 +25,12 @@
 # questions.
 #
 # ----------------------------------------------------------------------------------------------------
+import argparse
+import functools
+import json
+import math
 import os
+import re
 
 import mx, mx_benchmark, mx_graal_js, mx_polybench, mx_sdk_vm
 from mx_benchmark import GuestVm
@@ -63,6 +68,25 @@ class StandaloneHostVm(GraalVm):
         pass
 
 
+class PrebuiltStandaloneHostVm(StandaloneHostVm):
+    def home(self):
+        home = os.environ.get('JS_NATIVE_STANDALONE_HOME')
+        if not home:
+            mx.abort("Set JS_NATIVE_STANDALONE_HOME to a native GraalJS standalone")
+        return home
+
+    def dimensions(self, cwd, args, code, out):
+        release = mx_sdk_vm.parse_release_file(join(self.home(), 'release'))
+        dims = {
+            'host-vm': 'graalvm-ee' if mx_sdk_vm.ee_implementor(self.home()) else 'graalvm-ce',
+            'extra.standalone-version': release['GRAALVM_VERSION'],
+        }
+        for suite, info in json.loads(release.get('COMMIT_INFO', '{}')).items():
+            if suite in ('graal-js', 'wasm', 'compiler', 'graal-enterprise'):
+                dims['extra.standalone-' + suite + '-revision'] = info['commit.rev']
+        return dims
+
+
 class GraalJsVm(GuestVm):
     def __init__(self, config_name, options, host_vm=None):
         super().__init__(host_vm=host_vm)
@@ -74,6 +98,9 @@ class GraalJsVm(GuestVm):
 
     def config_name(self):
         return self._config_name
+
+    def config_vm_args(self):
+        return self._options
 
     def hosting_registry(self):
         return mx_benchmark.java_vm_registry
@@ -101,9 +128,9 @@ class GraalJsVm(GuestVm):
             if self.config_name() == 'trace-cache-executed':
                 return self.run_aux_cache(cwd, args, 1, ['--engine.CacheCompile=executed'])
             else:
-                return self.host_vm().run_launcher('js', self._options + args, cwd)
+                return self.host_vm().run_launcher('js', self.config_vm_args() + args, cwd)
         else:
-            return self.host_vm().run(cwd, mx_graal_js.graaljs_cmd_line(self._options + args))
+            return self.host_vm().run(cwd, mx_graal_js.graaljs_cmd_line(self.config_vm_args() + args))
 
 def register_js_vms():
     for config_name, options, priority in [
@@ -125,6 +152,8 @@ def register_js_vms():
     ]):
         vm = StandaloneHostVm(host_vm_name, host_vm_config_name, standalone_dist_name, launcher_name, launcher_args)
         mx_benchmark.java_vm_registry.add_vm(vm, _suite, priority)
+
+    mx_benchmark.java_vm_registry.add_vm(PrebuiltStandaloneHostVm('js-prebuilt-standalone', 'native', None, 'js'), _suite, -10)
 
 def add_vm_config_variants(host_vm_configs):
     return [
@@ -150,6 +179,256 @@ class JMHDistGraalJsBenchmarkSuite(JMHDistBenchmarkSuite):
         return "graal-js"
 
 add_bm_suite(JMHDistGraalJsBenchmarkSuite())
+
+class V8Vm(mx_benchmark.OutputCapturingVm):
+    def __init__(self):
+        self._version = None
+        super().__init__()
+
+    def name(self):
+        return 'v8'
+
+    def executable(self):
+        return os.getenv('V8', 'd8')
+
+    def config_name(self):
+        return 'default'
+
+    def config_vm_args(self):
+        return []
+
+    def post_process_command_line_args(self, suiteArgs):
+        return suiteArgs
+
+    def run_vm(self, args, out=None, err=None, cwd=None, nonZeroIsFatal=False):
+        # Also apply mx tracker hooks so RSS tracking wraps the d8 process.
+        cmd = mx.apply_command_mapper_hooks([self.executable()] + args, self.command_mapper_hooks)
+        return mx.run(cmd, out=out, err=err, cwd=cwd, nonZeroIsFatal=nonZeroIsFatal)
+
+    def dimensions(self, cwd, args, code, out):
+        return {
+            'extra.v8-version': self.version(),
+        }
+
+    def version(self):
+        if self._version is None:
+            out = mx.LinesOutputCapture()
+            mx.run([self.executable(), '-e', 'print(version())'], out=out)
+            self._version = out.lines[0]
+        return self._version
+
+
+mx_benchmark.js_vm_registry.add_vm(V8Vm(), _suite, -10)
+
+
+class JetStream3ResultsRule(mx_benchmark.Rule, mx_benchmark.AveragingBenchmarkMixin):
+    def __init__(self, benchmarks, mode):
+        self.benchmarks = benchmarks
+        self.mode = mode
+
+    @staticmethod
+    def _point(name, metric, value, obj=None, iteration=0):
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0 or (metric == "throughput" and value == 0):
+            raise ValueError(f"Invalid JetStream {metric} for {name}: {value}")
+        point = {
+            "benchmark": name, "metric.name": metric, "metric.value": float(value),
+            "metric.unit": "#" if metric == "throughput" else "ms",
+            "metric.type": "numeric", "metric.better": "higher" if metric == "throughput" else "lower",
+            "metric.score-function": "id", "metric.iteration": iteration,
+        }
+        if obj is not None:
+            point["metric.object"] = obj
+        return point
+
+    @staticmethod
+    def samples(text):
+        prefix = 'JetStreamSamples '
+        traces = [line[len(prefix):] for line in text.splitlines() if line.startswith(prefix)]
+        if len(traces) != 1:
+            raise ValueError("Expected one JetStream profile trace")
+        return json.loads(traces[0])
+
+    def parse(self, text):
+        reports = [line for line in text.splitlines() if line.startswith('{"JetStream3.0":')]
+        if len(reports) != 1:
+            raise ValueError("Expected one JetStream JSON report")
+        results = json.loads(reports[0])["JetStream3.0"]["tests"]
+        if set(results) != set(self.benchmarks):
+            raise ValueError("JetStream result names differ from the selected workloads")
+        series = {}
+        if self.mode == 'profile':
+            series = self.samples(text)
+            if set(series) != set(results):
+                raise ValueError("JetStream trace names differ from the JSON report")
+        points = []
+        for name, result in results.items():
+            if self.mode == 'upstream':
+                score, = result["metrics"]["Score"]["current"]
+                points.append(self._point(name, "throughput", score))
+            for phase, data in result["tests"].items():
+                duration, = data["metrics"]["Time"]["current"]
+                point = self._point(name, "latency", duration, phase)
+                points.append(point)
+            for child, samples in series.get(name, {}).items():
+                if not samples:
+                    raise ValueError(f"No iteration times for {name}/{child}")
+                # Average each component independently because grouped workloads
+                # restart iteration numbering.
+                warmups = []
+                start = previous = samples[0][0]
+                for i, (timestamp, duration) in enumerate(samples):
+                    if not math.isfinite(timestamp) or timestamp < previous:
+                        raise ValueError(f"Invalid iteration timestamp for {name}/{child}")
+                    point = self._point(name, "warmup", duration, child, i)
+                    point["extra.iteration-start-ms"] = timestamp - start
+                    warmups.append(point)
+                    previous = timestamp
+                self.addAverageAcrossLatestResults(warmups)
+                # The appended average copies the first sample; its start timestamp
+                # describes that sample, not the averaging window.
+                del warmups[-1]["extra.iteration-start-ms"]
+                points.extend(warmups)
+        return points
+
+
+class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
+    def name(self):
+        return 'jetstream3'
+
+    def defaultSuiteVersion(self):
+        return '3.0'
+
+    def group(self):
+        return 'Graal'
+
+    def subgroup(self):
+        return 'graal-js'
+
+    def get_vm_registry(self):
+        return mx_benchmark.js_vm_registry
+
+    def workingDirectory(self, benchmarks, bmSuiteArgs):
+        archive = mx.library('JETSTREAM_3_0').get_path(resolve=True)
+        # GitHub source archives have one top-level directory named after the revision.
+        root, = os.listdir(archive)
+        return join(archive, root)
+
+    def _options(self, bmSuiteArgs):
+        parser = argparse.ArgumentParser(prog=self.name())
+        parser.add_argument('--profile', action='store_true', help='Collect iteration samples and a trailing mean')
+        parser.add_argument('--iteration-count', type=int, help='Upstream total iteration count, including First')
+        parser.add_argument('--worst-case-count', type=int, help='Upstream number of samples used for Worst')
+        parser.add_argument('--min-iterations', type=int, help='Iteration floor; defaults to 120 with --profile')
+        parser.add_argument('--min-iterations-file', help='JSON map of workload names to iteration floors; * sets the default')
+        options = parser.parse_args(self.runArgs(bmSuiteArgs))
+        for name in ('iteration_count', 'worst_case_count', 'min_iterations'):
+            value = getattr(options, name)
+            if value is not None and value < 1:
+                parser.error('--' + name.replace('_', '-') + ' must be positive')
+        if options.iteration_count is not None and (options.min_iterations is not None or options.min_iterations_file):
+            parser.error('--iteration-count cannot be combined with iteration floors')
+        if (options.iteration_count is None) != (options.worst_case_count is None):
+            parser.error('Set --iteration-count and --worst-case-count together')
+        if options.iteration_count is not None and options.worst_case_count is not None and options.worst_case_count >= options.iteration_count:
+            parser.error('--worst-case-count must be smaller than --iteration-count')
+        if options.profile and options.iteration_count is None and options.min_iterations is None:
+            options.min_iterations = 120
+        options.floors = {'*': options.min_iterations} if options.min_iterations is not None else {}
+        if options.min_iterations_file:
+            with open(options.min_iterations_file, encoding='utf-8') as stream:
+                counts = json.load(stream)
+            if isinstance(counts, dict):
+                counts.pop("_copyright", None)
+            if not isinstance(counts, dict) or any(not isinstance(key, str) or isinstance(n, bool) or not isinstance(n, int) or n < 1 for key, n in counts.items()):
+                mx.abort("Expected a JSON object containing workload names and positive iteration counts")
+            options.floors.update(counts)
+        options.mode = 'upstream'
+        if options.profile:
+            options.mode = 'profile'
+        elif options.floors or options.iteration_count is not None:
+            options.mode = 'custom'
+        return options
+
+    def createCommandLineArgs(self, benchmarks, bmSuiteArgs):
+        options = self._options(bmSuiteArgs)
+        cli_args = ['--dump-json-results']
+        if benchmarks:
+            cli_args.append('--test=' + ','.join(benchmarks))
+        if options.iteration_count is not None:
+            cli_args.append('--iteration-count=' + str(options.iteration_count))
+        if options.worst_case_count is not None:
+            cli_args.append('--worst-case-count=' + str(options.worst_case_count))
+        if options.profile:
+            cli_args.append('--custom-post-iteration-code=(results.timeline ??= []).push([start, end]);')
+        return self._cli_command(bmSuiteArgs, cli_args, options, benchmarks)
+
+    def _is_v8(self, bmSuiteArgs):
+        return self.get_vm_registry().get_vm_from_suite_args(bmSuiteArgs, quiet=True).name() == 'v8'
+
+    def _vm_args(self, benchmarks, bmSuiteArgs, options):
+        args = self.vmArgs(bmSuiteArgs)
+        if not self._is_v8(bmSuiteArgs):
+            legacy_eh = {'Dart-flute-todomvc-wasm', 'Kotlin-compose-wasm', 'dotnet-aot-wasm', 'dotnet-interp-wasm'}
+            flags = ['--js.testV8-mode']
+            if options.profile:
+                flags.append('--js.timer-resolution=1000')
+            if not benchmarks or legacy_eh.intersection(benchmarks):
+                flags.append('--wasm.LegacyExceptions')
+            if not benchmarks or 'transformersjs-bert-wasm' in benchmarks:
+                flags += ['--wasm.Threads', '--wasm.UseUnsafeMemory']
+            args = flags + args
+            args += ['--experimental-options', '--js.webassembly', '--js.v8-realm-builtin']
+        return args
+
+    def _cli_command(self, bmSuiteArgs, cli_args, options, benchmarks=None):
+        scripts = join(_suite.dir, 'benchmarks', 'jetstream3')
+        common = join(scripts, 'shell.js')
+        args = self._vm_args(benchmarks, bmSuiteArgs, options)
+        if options.profile:
+            args += ['-e', 'var jetStreamProfile = true']
+        if options.floors:
+            args += ['-e', 'var jetStreamIterationFloors = ' + json.dumps(options.floors)]
+        if self._is_v8(bmSuiteArgs):
+            return args + [common, 'cli.js', '--'] + cli_args
+        return args + ['-f', common, '-f', 'cli.js', '--'] + cli_args
+
+    def runAndReturnStdOut(self, benchmarks, bmSuiteArgs):
+        options = self._options(bmSuiteArgs)
+        code, output, dims = super().runAndReturnStdOut(benchmarks, bmSuiteArgs)
+        vm = self.get_vm_registry().get_vm_from_suite_args(bmSuiteArgs, quiet=True)
+        flags = self._vm_args(benchmarks, bmSuiteArgs, options)
+        flags = vm.config_vm_args() + flags
+        dims['config.vm-flags'] = ' '.join(flags)
+        dims['extra.jetstream3-mode'] = options.mode
+        return code, output, dims
+
+    def benchmarkList(self, bmSuiteArgs):
+        options = self._options(bmSuiteArgs)
+        workloads = self._workloads(tuple(bmSuiteArgs))
+        unknown = options.floors.keys() - {'*'} - set(workloads)
+        if unknown:
+            mx.abort("Unknown JetStream workloads: " + ', '.join(sorted(unknown)))
+        return workloads
+
+    @functools.lru_cache(maxsize=1)
+    def _workloads(self, bmSuiteArgs):
+        vm = self.get_vm_registry().get_vm_from_suite_args(bmSuiteArgs)
+        cmd = self._cli_command(bmSuiteArgs, ['--dump-test-list'], self._options(bmSuiteArgs))
+        # A previously used VM can still carry its measurement tracker.
+        mx.disable_command_mapper_hooks()
+        try:
+            code, output = vm.run(self.workingDirectory(None, bmSuiteArgs), cmd)[:2]
+        finally:
+            mx.enable_command_mapper_hooks()
+        names = output.strip().splitlines()
+        if code or not names or any(not re.fullmatch(r'[\w.-]+', name) for name in names) or len(names) != len(set(names)):
+            mx.abort("Failed to list JetStream workloads:\n" + output)
+        return sorted(names)
+
+    def rules(self, output, benchmarks, bmSuiteArgs):
+        return [JetStream3ResultsRule(benchmarks or self.benchmarkList(bmSuiteArgs), self._options(bmSuiteArgs).mode)]
+
+add_bm_suite(JetStream3BenchmarkSuite())
 
 # --env ce-js-bench
 ce_components = ['cmp', 'lg', 'sdkc', 'sdkni', 'svm', 'svmsl', 'svmt', 'tflc', 'tflsm']

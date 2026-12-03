@@ -1,0 +1,17 @@
+{
+  "_copyright": "Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.",
+  "*": 120,
+  "8bitbench-wasm": 50,
+  "Kotlin-compose-wasm": 110,
+  "argon2-wasm": 60,
+  "async-fs": 90,
+  "cdjs": 60,
+  "dotnet-aot-wasm": 50,
+  "j2cl-box2d-wasm": 100,
+  "jsdom-d3-startup": 15,
+  "richards-wasm": 50,
+  "sqlite3-wasm": 370,
+  "transformersjs-bert-wasm": 110,
+  "tsf-wasm": 340,
+  "zlib-wasm": 100
+}

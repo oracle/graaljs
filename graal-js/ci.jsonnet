@@ -118,6 +118,31 @@ local ci = import '../ci.jsonnet';
     ],
   },
 
+  local jetstream3Native(config, mode) =
+    local optimized = config == 'default';
+    local suite_args = {
+      upstream: [],
+      profile: ['--profile', '--min-iterations-file', 'benchmarks/jetstream3/ci-min-iterations.json'],
+      interpreter: ['--iteration-count', '2', '--worst-case-count', '1'],
+    }[mode];
+    local bench = ['mx', 'benchmark', '--tracker=rsspercentiles', '--include-metrics=throughput,latency,time,max-rss'];
+    local run(vm, prefix) = [
+      bench + ['--results-file', prefix + '-' + mode + '.json', 'jetstream3:*', '--'] + vm
+      + ['--'] + suite_args,
+      ['bench-uploader.py', prefix + '-' + mode + '.json'],
+    ];
+    ce + {
+      downloads+: if optimized then {V8: {name: 'v8', version: '15.8.62.91', platformspecific: true}} else {},
+      suiteimports+:: ['substratevm', 'wasm'],
+      nativeimages+:: ['lib:jsvm', 'lib:jvmcicompiler'],
+      docker+: {image: 'buildslave_ol8'},
+      run+: [
+        ['mx', 'build', '--dependencies=GRAALJS_NATIVE_STANDALONE'],
+      ] + run(['--js=graal-js', '--js-config=' + config, '--jvm=js-standalone', '--jvm-config=native'], 'jetstream3')
+        + (if optimized then run(['--js=v8', '--js-config=default'], 'jetstream3-v8') else []),
+      timelimit: if mode == 'profile' then '3:00:00' else '2:00:00',
+    },
+
   local auxEngineCache = {
     suiteimports+:: ['substratevm', 'tools'],
     nativeimages+:: ['lib:jsvm', 'native-image'],
@@ -193,6 +218,9 @@ local ci = import '../ci.jsonnet';
   // Benchmark builds; need to run on a benchmark machine
   local benchBuilds = generateBuilds([
     graalJs + common.weeklyBench + interopJmhBenchmarks                                                   + {name: 'interop-jmh'},
+    graalJs + common.weeklyBench + jetstream3Native('default', 'profile') + {name: 'jetstream3-native'},
+    graalJs + common.weeklyBench + jetstream3Native('interpreter', 'interpreter') + {name: 'jetstream3-interpreter'},
+    graalJs + common.ondemandBench + jetstream3Native('default', 'upstream') + {name: 'jetstream3-upstream'},
   ], platforms=[common.jdklatest + common.x52]),
 
   builds: styleBuilds + testingBuilds + otherBuilds + benchBuilds,
