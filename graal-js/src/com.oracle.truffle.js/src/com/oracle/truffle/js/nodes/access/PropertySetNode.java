@@ -1224,7 +1224,7 @@ public class PropertySetNode extends PropertyCacheNode<PropertySetNode.SetCacheN
     protected boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
         assert shapesHaveCommonLayoutForKey(parentShape, cacheShape);
         if (JSObject.isJSObject(thisObj) && JSProperty.isData(property) && !JSProperty.isDataSpecial(property) && JSProperty.isWritable(property) &&
-                        depth == 0 && !superProperty) {
+                        depth == 0 && !superProperty && (!isOwnProperty() || property.getFlags() == getAttributeFlags())) {
             return !property.getLocation().isConstant() && property.getLocation().canStore(value);
         }
         return false;
