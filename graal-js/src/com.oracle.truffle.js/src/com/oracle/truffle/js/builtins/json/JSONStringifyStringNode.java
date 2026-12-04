@@ -515,8 +515,46 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
         }
     }
 
+    /**
+     * The characters that are escaped in a JSON string, apart from unpaired surrogates: control
+     * characters, the quote and the backslash.
+     */
+    private static final TruffleString.CodePointSet JSON_ESCAPED_CHARS = TruffleString.CodePointSet.fromRanges(new int[]{
+                    0x00, 0x1f,
+                    '"', '"',
+                    '\\', '\\',
+    }, TruffleString.Encoding.UTF_16);
+
+    /**
+     * Escapes are dense where one follows another within this many characters: the characters
+     * after it are then looked at one at a time, this many, before the next escaped character is
+     * searched for.
+     */
+    private static final int DENSE_ESCAPE_SCAN = 8;
+
+    private static boolean isJsonEscapedChar(char ch) {
+        return ch < ' ' || ch == '"' || ch == '\\';
+    }
+
+    /**
+     * Appends the characters from {@code start} to {@code end}, which need no escaping: one character
+     * as a character, which costs less than a substring.
+     */
+    private static void appendUnescaped(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, TruffleString valueStr, int start, int end,
+                    TruffleString.ReadCharUTF16Node readCharNode,
+                    TruffleStringBuilder.AppendCharUTF16Node appendCharNode,
+                    TruffleStringBuilder.AppendSubstringByteIndexNode appendSubstringNode) {
+        if (end - start == 1) {
+            stringBuilderProfile.append(appendCharNode, sb, Strings.charAt(readCharNode, valueStr, start));
+        } else if (end > start) {
+            stringBuilderProfile.appendLen(appendSubstringNode, sb, valueStr, start, end - start);
+        }
+    }
+
     private TruffleStringBuilder jsonQuote(TruffleStringBuilderUTF16 builder, TruffleString valueStr) {
         return jsonQuote(stringBuilderProfile, builder, valueStr,
+                        TruffleString.GetCodeRangeNode.getUncached(),
+                        TruffleString.ByteIndexOfCodePointSetNode.getUncached(),
                         TruffleString.ReadCharUTF16Node.getUncached(),
                         TruffleStringBuilder.AppendCharUTF16Node.getUncached(),
                         TruffleStringBuilder.AppendStringNode.getUncached(),
@@ -524,85 +562,117 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     }
 
     public static TruffleStringBuilder jsonQuote(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, TruffleString valueStr,
+                    TruffleString.GetCodeRangeNode getCodeRangeNode,
+                    TruffleString.ByteIndexOfCodePointSetNode indexOfEscapedCharNode,
                     TruffleString.ReadCharUTF16Node readCharNode,
                     TruffleStringBuilder.AppendCharUTF16Node appendCharNode,
                     TruffleStringBuilder.AppendStringNode appendStringNode,
                     TruffleStringBuilder.AppendSubstringByteIndexNode appendSubstringNode) {
         stringBuilderProfile.append(appendCharNode, sb, '"');
         int length = Strings.length(valueStr);
-        int pos = 0;
-        if (valueStr.getCodeRangeImpreciseUncached(TruffleString.Encoding.UTF_16).isSubsetOf(TruffleString.CodeRange.BMP)) {
-            // BMP: No surrogate handling necessary.
-            // Check if any escaping is needed (control, quote, or backslash).
-            for (; pos < length; pos++) {
-                char ch = Strings.charAt(readCharNode, valueStr, pos);
-                if (ch < ' ' || ch == '"' || ch == '\\') {
-                    break;
-                } else {
-                    assert !Character.isSurrogate(ch);
+        if (getCodeRangeNode.execute(valueStr, TruffleString.Encoding.UTF_16).isSubsetOf(TruffleString.CodeRange.VALID)) {
+            // No unpaired surrogates: No surrogate handling necessary.
+            // Append the parts between the characters that need escaping (control, quote, or
+            // backslash) as a whole.
+            int pos = 0;
+            boolean dense = false;
+            while (pos < length) {
+                if (dense) {
+                    // Where escapes are dense, a search for the next one costs more than it finds:
+                    // after an escape that closely followed another, the characters are looked at
+                    // one at a time, and the search is used again only when none of them needs
+                    // escaping.
+                    int end = Math.min(length, pos + DENSE_ESCAPE_SCAN);
+                    int next = pos;
+                    char ch = 0;
+                    while (next < end && !isJsonEscapedChar(ch = Strings.charAt(readCharNode, valueStr, next))) {
+                        next++;
+                    }
+                    if (next < end) {
+                        appendUnescaped(stringBuilderProfile, sb, valueStr, pos, next, readCharNode, appendCharNode, appendSubstringNode);
+                        jsonQuoteEscapedChar(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
+                        pos = next + 1;
+                        continue;
+                    }
+                    dense = false;
                 }
+                int byteIndex = indexOfEscapedCharNode.execute(valueStr, pos << 1, length << 1, JSON_ESCAPED_CHARS);
+                if (byteIndex < 0) {
+                    if (pos == 0) {
+                        stringBuilderProfile.append(appendStringNode, sb, valueStr);
+                    } else {
+                        stringBuilderProfile.appendLen(appendSubstringNode, sb, valueStr, pos, length - pos);
+                    }
+                    break;
+                }
+                int escapedPos = byteIndex >> 1;
+                appendUnescaped(stringBuilderProfile, sb, valueStr, pos, escapedPos, readCharNode, appendCharNode, appendSubstringNode);
+                jsonQuoteEscapedChar(stringBuilderProfile, sb, Strings.charAt(readCharNode, valueStr, escapedPos), appendCharNode, appendStringNode);
+                dense = escapedPos - pos < DENSE_ESCAPE_SCAN;
+                pos = escapedPos + 1;
             }
-            if (pos == length) {
-                stringBuilderProfile.append(appendStringNode, sb, valueStr);
-            } else if (pos > 0) {
-                stringBuilderProfile.appendLen(appendSubstringNode, sb, valueStr, 0, pos);
-            }
-        }
-        if (pos < length) {
-            jsonQuoteWithEscape(stringBuilderProfile, sb, valueStr, pos,
-                            readCharNode, appendCharNode, appendStringNode);
+        } else {
+            jsonQuoteWithUnpairedSurrogates(stringBuilderProfile, sb, valueStr, readCharNode, appendCharNode, appendStringNode);
         }
         stringBuilderProfile.append(appendCharNode, sb, '"');
         return sb;
     }
 
-    private static void jsonQuoteWithEscape(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, TruffleString valueStr, int startPos,
+    private static void jsonQuoteWithUnpairedSurrogates(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, TruffleString valueStr,
                     TruffleString.ReadCharUTF16Node readCharNode,
                     TruffleStringBuilder.AppendCharUTF16Node appendCharNode,
                     TruffleStringBuilder.AppendStringNode appendStringNode) {
         int length = Strings.length(valueStr);
-        int i = startPos;
+        int i = 0;
         for (; i < length; i++) {
             char ch = Strings.charAt(readCharNode, valueStr, i);
-            if (ch < ' ') {
-                if (ch == '\b') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_B);
-                } else if (ch == '\f') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_F);
-                } else if (ch == '\n') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_N);
-                } else if (ch == '\r') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_R);
-                } else if (ch == '\t') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_T);
-                } else {
-                    jsonQuoteUnicode(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
-                }
-            } else {
-                if (ch == '\\') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_BACKSLASH);
-                } else if (ch == '"') {
-                    stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_DOUBLE_QUOTE);
-                } else if (Character.isSurrogate(ch)) {
-                    if (Character.isHighSurrogate(ch)) {
-                        char nextCh;
-                        if (i + 1 < length && (Character.isLowSurrogate(nextCh = Strings.charAt(readCharNode, valueStr, i + 1)))) {
-                            // paired surrogates
-                            stringBuilderProfile.append(appendCharNode, sb, ch);
-                            stringBuilderProfile.append(appendCharNode, sb, nextCh);
-                            i++;
-                            continue;
-                        }
-                        // unpaired high surrogate
-                    } else {
-                        // unpaired low surrogate
-                        assert Character.isLowSurrogate(ch);
+            if (isJsonEscapedChar(ch)) {
+                jsonQuoteEscapedChar(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
+            } else if (Character.isSurrogate(ch)) {
+                if (Character.isHighSurrogate(ch)) {
+                    char nextCh;
+                    if (i + 1 < length && (Character.isLowSurrogate(nextCh = Strings.charAt(readCharNode, valueStr, i + 1)))) {
+                        // paired surrogates
+                        stringBuilderProfile.append(appendCharNode, sb, ch);
+                        stringBuilderProfile.append(appendCharNode, sb, nextCh);
+                        i++;
+                        continue;
                     }
-                    jsonQuoteSurrogate(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
+                    // unpaired high surrogate
                 } else {
-                    stringBuilderProfile.append(appendCharNode, sb, ch);
+                    // unpaired low surrogate
+                    assert Character.isLowSurrogate(ch);
                 }
+                jsonQuoteSurrogate(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
+            } else {
+                stringBuilderProfile.append(appendCharNode, sb, ch);
             }
+        }
+    }
+
+    /**
+     * Appends the escape sequence of a control character, a quote, or a backslash.
+     */
+    private static void jsonQuoteEscapedChar(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, char ch,
+                    TruffleStringBuilder.AppendCharUTF16Node appendCharNode,
+                    TruffleStringBuilder.AppendStringNode appendStringNode) {
+        assert ch < ' ' || ch == '"' || ch == '\\' : ch;
+        if (ch == '\b') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_B);
+        } else if (ch == '\f') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_F);
+        } else if (ch == '\n') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_N);
+        } else if (ch == '\r') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_R);
+        } else if (ch == '\t') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_T);
+        } else if (ch == '\\') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_BACKSLASH);
+        } else if (ch == '"') {
+            stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_DOUBLE_QUOTE);
+        } else {
+            jsonQuoteUnicode(stringBuilderProfile, sb, ch, appendCharNode, appendStringNode);
         }
     }
 
