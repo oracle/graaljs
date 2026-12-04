@@ -1767,9 +1767,6 @@ public class WriteElementNode extends JSTargetableNode {
 
         @Specialization
         protected void doSymbol(Object target, long index, Object value, Object receiver, WriteElementNode root) {
-            if (root.isStrict) {
-                throw Errors.createTypeError("cannot set element on Symbol in strict mode", this);
-            }
             Symbol symbol = (Symbol) target;
             JSObject.setWithReceiver(JSSymbol.create(root.context, getRealm(), symbol), index, value, receiver, root.isStrict, classProfile, root);
         }
@@ -1777,9 +1774,6 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected void doSymbol(Object target, Object index, Object value, Object receiver, WriteElementNode root,
                         @Cached JSToPropertyKeyNode indexToPropertyKeyNode) {
-            if (root.isStrict) {
-                throw Errors.createTypeError("cannot set element on Symbol in strict mode", this);
-            }
             Symbol symbol = (Symbol) target;
             JSObject.setWithReceiver(JSSymbol.create(root.context, getRealm(), symbol), indexToPropertyKeyNode.execute(index), value, receiver, root.isStrict, classProfile, root);
         }
