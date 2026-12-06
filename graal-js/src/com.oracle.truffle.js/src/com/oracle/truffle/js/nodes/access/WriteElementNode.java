@@ -116,7 +116,6 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.ScriptArray.CreateWritableProfileAccess;
-import com.oracle.truffle.js.runtime.array.SparseArray;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArray.AbstractUint8ClampedArray;
 import com.oracle.truffle.js.runtime.array.TypedArray.TypedBigIntArray;
@@ -790,14 +789,12 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected boolean doLazyRegexResultArray(JSDynamicObject target, LazyRegexResultArray lazyRegexResultArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile inBoundsIf) {
-            ScriptArray newArray = lazyRegexResultArray.createWritable(root.context, target, index, value,
-                            lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff)) {
+                ScriptArray newArray = lazyRegexResultArray.createWritable(root.context, target, index, value,
+                                lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, newArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            return false;
         }
     }
 
@@ -813,14 +810,12 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected boolean doLazyRegexResultIndicesArray(JSDynamicObject target, LazyRegexResultIndicesArray lazyRegexResultIndicesArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile inBoundsIf) {
-            ScriptArray newArray = lazyRegexResultIndicesArray.createWritable(root.context, target, index, value,
-                            null, getStartNode, getEndNode);
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff)) {
+                ScriptArray newArray = lazyRegexResultIndicesArray.createWritable(root.context, target, index, value,
+                                null, getStartNode, getEndNode);
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, newArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            return false;
         }
     }
 
@@ -855,10 +850,9 @@ public class WriteElementNode extends JSTargetableNode {
                     newArray = constantArray.createWriteableObject(target, index, value, this, createWritableProfile);
                 }
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, constantArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            // Sparse writes may need to consult the prototype chain.
+            return false;
         }
     }
 
