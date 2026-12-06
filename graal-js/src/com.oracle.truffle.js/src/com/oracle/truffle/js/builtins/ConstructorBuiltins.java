@@ -64,7 +64,6 @@ import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
 import com.oracle.truffle.api.frame.VirtualFrame;
-import com.oracle.truffle.api.interop.ExceptionType;
 import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
@@ -72,6 +71,7 @@ import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.object.DynamicObject;
+import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.api.source.Source;
@@ -200,6 +200,9 @@ import com.oracle.truffle.js.nodes.unary.IsCallableNode;
 import com.oracle.truffle.js.nodes.wasm.AddressValueToU64Node;
 import com.oracle.truffle.js.nodes.wasm.ExportByteSourceNode;
 import com.oracle.truffle.js.nodes.wasm.ToWebAssemblyValueNode;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyCompileOptionsNode.WebAssemblyCompileOptions;
+import com.oracle.truffle.js.nodes.wasm.WebAssemblyModuleDecodeNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.Evaluator;
@@ -772,7 +775,7 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
                                 : createCallRequiresNew(context, builtin);
             case Module:
                 return construct
-                                ? ConstructWebAssemblyModuleNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(1).createArgumentNodes(context))
+                                ? ConstructWebAssemblyModuleNodeGen.create(context, builtin, newTarget, args().functionOrNewTarget(newTarget).fixedArgs(2).createArgumentNodes(context))
                                 : createCallRequiresNew(context, builtin);
             case Table:
                 return construct
@@ -3340,31 +3343,26 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
 
     public abstract static class ConstructWebAssemblyModuleNode extends ConstructWithNewTargetNode {
         @Child ExportByteSourceNode exportByteSourceNode;
+        @Child WebAssemblyCompileOptionsNode compileOptionsNode;
+        @Child WebAssemblyModuleDecodeNode moduleDecodeNode;
+        private final BranchProfile errorBranch = BranchProfile.create();
 
         public ConstructWebAssemblyModuleNode(JSContext context, JSBuiltin builtin, boolean newTargetCase) {
             super(context, builtin, newTargetCase);
             this.exportByteSourceNode = ExportByteSourceNode.create(context, "WebAssembly.Module(): Argument 0 must be a buffer source", "WebAssembly.Module(): BufferSource argument is empty");
+            this.compileOptionsNode = WebAssemblyCompileOptionsNode.create(context);
+            this.moduleDecodeNode = WebAssemblyModuleDecodeNode.create();
         }
 
         @Specialization
-        protected JSObject constructModule(JSDynamicObject newTarget, Object bytes) {
+        protected JSObject constructModule(JSDynamicObject newTarget, Object bytes, Object options) {
+            exportByteSourceNode.validate(bytes);
+            WebAssemblyCompileOptions compileOptions = compileOptionsNode.execute(options);
             ByteSequence byteSource = exportByteSourceNode.execute(bytes);
+            compileOptions.checkForDuplicateBuiltins(this, errorBranch);
             JSRealm realm = getRealm();
-            Source wasmSource = WebAssemblyBuiltins.buildSource(byteSource);
-            Object wasmModule;
-            try {
-                wasmModule = JSWebAssemblyModule.moduleDecode(realm, wasmSource);
-            } catch (AbstractTruffleException tex) {
-                try {
-                    ExceptionType type = InteropLibrary.getUncached(tex).getExceptionType(tex);
-                    if (type == ExceptionType.PARSE_ERROR) {
-                        throw Errors.createWasmCompileError(tex, this);
-                    }
-                } catch (UnsupportedMessageException ex) {
-                    throw Errors.shouldNotReachHere(ex);
-                }
-                throw tex;
-            }
+            Source wasmSource = WebAssemblyBuiltins.buildSource(byteSource, compileOptions);
+            Object wasmModule = moduleDecodeNode.execute(realm, wasmSource);
             JSDynamicObject proto = getPrototype(realm, newTarget);
             return JSWebAssemblyModule.create(getContext(), realm, proto, wasmModule, wasmSource);
         }
