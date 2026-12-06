@@ -563,7 +563,7 @@ public class WriteElementNode extends JSTargetableNode {
                 ScriptArray array = JSObject.getArray(targetObject);
 
                 if (intOrStringIndexIf.profile(this, JSRuntime.isArrayIndex(index))) {
-                    if (!arrayDispatch.executeSetArray(this, targetObject, array, index, value, root)) {
+                    if (targetObject != receiver || !arrayDispatch.executeSetArray(this, targetObject, array, index, value, root)) {
                         setPropertyGenericEvaluatedIndex(targetObject, index, value, receiver, root);
                     }
                 } else {
@@ -586,7 +586,7 @@ public class WriteElementNode extends JSTargetableNode {
 
                 if (intOrStringIndexIf.profile(this, objIndex instanceof Long)) {
                     long longIndex = (Long) objIndex;
-                    if (!arrayDispatch.executeSetArray(this, targetObject, array, longIndex, value, root)) {
+                    if (targetObject != receiver || !arrayDispatch.executeSetArray(this, targetObject, array, longIndex, value, root)) {
                         setPropertyGenericEvaluatedIndex(targetObject, longIndex, value, receiver, root);
                     }
                 } else {
