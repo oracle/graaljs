@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -53,13 +53,16 @@ import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.FrequencyBasedPolymorphicAccessNode.FrequencyBasedPropertySetNode;
 import com.oracle.truffle.js.nodes.cast.ToArrayIndexNoToPropertyKeyNode;
 import com.oracle.truffle.js.nodes.cast.ToArrayIndexNode;
+import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSClass;
+import com.oracle.truffle.js.runtime.builtins.JSProxyObject;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObject;
+import com.oracle.truffle.js.runtime.objects.Nullish;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.util.JSClassProfile;
 
@@ -85,9 +88,15 @@ abstract class CachedSetPropertyNode extends JavaScriptBaseNode {
         return CachedSetPropertyNodeGen.create(context, strict, setOwn, superProperty);
     }
 
+    @Specialization
+    static void doNullish(Nullish target, Object key, @SuppressWarnings("unused") Object value, @SuppressWarnings("unused") Object receiver,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorCannotSetProperty(key, target, node);
+    }
+
     @SuppressWarnings("unused")
     @Specialization(guards = {"cachedKey != null", "!isArrayIndex(cachedKey)", "propertyKeyEquals(equalsNode, cachedKey, key)"}, limit = "MAX_DEPTH")
-    void doCachedKey(JSDynamicObject target, Object key, Object value, Object receiver,
+    void doCachedKey(JSObject target, Object key, Object value, Object receiver,
                     @Cached("propertyKeyOrNull(key)") Object cachedKey,
                     @Cached("createSet(cachedKey)") PropertySetNode propertyNode,
                     @Cached @Shared TruffleString.EqualNode equalsNode) {
@@ -95,14 +104,14 @@ abstract class CachedSetPropertyNode extends JavaScriptBaseNode {
     }
 
     @Specialization(guards = {"isArrayIndex(index)", "!isJSProxy(target)"})
-    void doIntIndex(JSDynamicObject target, int index, Object value, Object receiver,
+    void doIntIndex(JSObject target, int index, Object value, Object receiver,
                     @Cached @Shared JSClassProfile jsclassProfile) {
         doArrayIndexLong(target, index, value, receiver, jsclassProfile.getJSClass(target));
     }
 
     @SuppressWarnings("truffle-static-method")
     @Specialization(guards = {"!isJSProxy(target)", "index >= 0"}, replaces = {"doIntIndex"}, limit = "1")
-    void doArrayIndex(JSDynamicObject target, @SuppressWarnings("unused") Object key, Object value, Object receiver,
+    void doArrayIndex(JSObject target, @SuppressWarnings("unused") Object key, Object value, Object receiver,
                     @Cached @SuppressWarnings("unused") ToArrayIndexNoToPropertyKeyNode toArrayIndexNode,
                     @Bind("toArrayIndexNode.executeLong($node, key)") long index,
                     @Cached @Shared JSClassProfile jsclassProfile) {
@@ -110,7 +119,7 @@ abstract class CachedSetPropertyNode extends JavaScriptBaseNode {
         doArrayIndexLong(target, index, value, receiver, jsclassProfile.getJSClass(target));
     }
 
-    private void doArrayIndexLong(JSDynamicObject target, long index, Object value, Object receiver, JSClass jsclass) {
+    private void doArrayIndexLong(JSObject target, long index, Object value, Object receiver, JSClass jsclass) {
         if (setOwn) {
             createDataPropertyOrThrow(target, Strings.fromLong(index), value);
         } else {
@@ -118,15 +127,15 @@ abstract class CachedSetPropertyNode extends JavaScriptBaseNode {
         }
     }
 
-    @Specialization(guards = {"isJSProxy(target)"})
-    void doProxy(JSDynamicObject target, Object index, Object value, Object receiver,
+    @Specialization
+    void doProxy(JSProxyObject target, Object index, Object value, Object receiver,
                     @Cached("create(context, strict, setOwn, getAttributes())") JSProxyPropertySetNode proxySet) {
         proxySet.executeWithReceiverAndValue(target, receiver, value, index);
     }
 
     @SuppressWarnings("truffle-static-method")
     @Specialization(replaces = {"doCachedKey", "doArrayIndex", "doProxy"})
-    void doGeneric(JSDynamicObject target, Object key, Object value, Object receiver,
+    void doGeneric(JSObject target, Object key, Object value, Object receiver,
                     @Bind Node node,
                     @Cached ToArrayIndexNode toArrayIndexNode,
                     @Cached InlinedConditionProfile getType,
@@ -150,7 +159,7 @@ abstract class CachedSetPropertyNode extends JavaScriptBaseNode {
         }
     }
 
-    private static void createDataPropertyOrThrow(JSDynamicObject target, Object propertyKey, Object value) {
+    private static void createDataPropertyOrThrow(JSObject target, Object propertyKey, Object value) {
         JSObject.defineOwnProperty(target, propertyKey, PropertyDescriptor.createDataDefault(value), true);
     }
 
