@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,11 +40,14 @@
  */
 package com.oracle.truffle.js.test.runtime;
 
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.zone.ZoneOffsetTransition;
 import java.time.zone.ZoneRules;
 import java.time.zone.ZoneRulesProvider;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.NavigableMap;
 import java.util.Set;
 import java.util.TimeZone;
@@ -56,14 +59,27 @@ import java.util.TreeMap;
  */
 public class SimpleZoneRulesProvider extends ZoneRulesProvider {
 
+    static final String VARIABLE_OFFSET_ZONE_ID = "Test/VariableOffset";
+    static final String NON_TEMPORAL_ZONE_ID = "Test~FixedOffset";
+
     @Override
     protected Set<String> provideZoneIds() {
-        return new HashSet<>(Arrays.asList(TimeZone.getAvailableIDs()));
+        Set<String> zoneIds = new HashSet<>(Arrays.asList(TimeZone.getAvailableIDs()));
+        zoneIds.remove("Europe/Kyiv");
+        zoneIds.remove("Europe/Paris");
+        zoneIds.add(VARIABLE_OFFSET_ZONE_ID);
+        zoneIds.add(NON_TEMPORAL_ZONE_ID);
+        return zoneIds;
     }
 
     @Override
     protected ZoneRules provideRules(String zoneId, boolean forCaching) {
-        return ZoneRules.of(ZoneOffset.ofHours(7));
+        ZoneOffset offset = ZoneOffset.ofHours(7);
+        if (VARIABLE_OFFSET_ZONE_ID.equals(zoneId)) {
+            ZoneOffsetTransition transition = ZoneOffsetTransition.of(LocalDateTime.of(2000, 1, 1, 0, 0), offset, ZoneOffset.ofHours(8));
+            return ZoneRules.of(offset, offset, List.of(), List.of(transition), List.of());
+        }
+        return ZoneRules.of(offset);
     }
 
     @Override

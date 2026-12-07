@@ -1510,12 +1510,11 @@ public final class ConstructorBuiltins extends JSBuiltinsContainer.SwitchEnum<Co
             if (timeZoneParse.getTimeZoneIANAName() == null) {
                 timeZone = TemporalUtil.formatTimeZoneOffsetString(TemporalUtil.parseTimeZoneOffsetNs(timeZoneParse));
             } else {
-                var identifierRecord = TemporalUtil.getAvailableNamedTimeZoneIdentifier(timeZoneParse.getTimeZoneIANAName());
-                if (identifierRecord == null) {
+                timeZone = TemporalUtil.getAvailableNamedTimeZoneIdentifier(timeZoneParse.getTimeZoneIANAName(), getContext().getLanguageOptions().zoneRulesBasedTimeZones());
+                if (timeZone == null) {
                     errorBranch.enter(this);
                     throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
                 }
-                timeZone = identifierRecord.getFirst();
             }
 
             TruffleString calendar;

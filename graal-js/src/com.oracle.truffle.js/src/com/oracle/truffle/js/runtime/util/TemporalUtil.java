@@ -96,6 +96,8 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.time.Year;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -1169,9 +1171,9 @@ public final class TemporalUtil {
     }
 
     @TruffleBoundary
-    public static Pair<TruffleString, TruffleString> getAvailableNamedTimeZoneIdentifier(TruffleString timeZone) {
-        Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(Strings.toJavaString(timeZone));
-        return (pair == null) ? null : new Pair<>(Strings.fromJavaString(pair.getFirst()), Strings.fromJavaString(pair.getSecond()));
+    public static TruffleString getAvailableNamedTimeZoneIdentifier(TruffleString timeZone, boolean zoneRulesBasedTimeZones) {
+        Pair<String, String> pair = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(Strings.toJavaString(timeZone), zoneRulesBasedTimeZones);
+        return pair == null ? null : Strings.fromJavaString(pair.getFirst());
     }
 
     public static boolean isoDateWithinLimits(int year, int month, int day) {
@@ -2660,10 +2662,10 @@ public final class TemporalUtil {
         return true;
     }
 
-    public static JSTemporalDateTimeRecord systemDateTime(JSRealm realm, Object temporalTimeZoneLike, ToTemporalTimeZoneIdentifierNode toTimeZoneIdentifier) {
+    public static JSTemporalDateTimeRecord systemDateTime(JSRealm realm, Object temporalTimeZoneLike, ToTemporalTimeZoneIdentifierNode toTimeZoneIdentifier, boolean zoneRulesBasedTimeZones) {
         TruffleString timeZone;
         if (temporalTimeZoneLike == Undefined.instance) {
-            timeZone = systemTimeZoneIdentifier(realm);
+            timeZone = systemTimeZoneIdentifier(realm, zoneRulesBasedTimeZones);
         } else {
             timeZone = toTimeZoneIdentifier.execute(temporalTimeZoneLike);
         }
@@ -2754,8 +2756,21 @@ public final class TemporalUtil {
         return ns;
     }
 
-    public static TruffleString systemTimeZoneIdentifier(JSRealm realm) {
-        return Strings.fromJavaString(realm.getLocalTimeZoneId().getId());
+    @TruffleBoundary
+    public static TruffleString systemTimeZoneIdentifier(JSRealm realm, boolean zoneRulesBasedTimeZones) {
+        ZoneId zone = realm.getLocalTimeZoneId();
+        Pair<String, String> identifier = JSDateTimeFormat.getAvailableNamedTimeZoneIdentifier(zone.getId(), zoneRulesBasedTimeZones);
+        if (identifier != null) {
+            return Strings.fromJavaString(identifier.getSecond());
+        }
+        // Normalization also handles Java's prefixed fixed offsets, such as "UTC+05:30".
+        if (zone.normalized() instanceof ZoneOffset offset && !ZoneOffset.UTC.equals(offset)) {
+            int offsetSeconds = offset.getTotalSeconds();
+            return offsetSeconds % 60 == 0 ? Strings.fromJavaString(offset.getId()) : formatISOTimeZoneOffsetString(offsetSeconds * JSRealm.NANOSECONDS_PER_SECOND);
+        }
+        // A zero offset is UTC. For unrecognized zones with varying or unavailable rules,
+        // UTC is the fallback because Temporal has no equivalent identifier.
+        return UTC;
     }
 
     public static boolean isTemporalInstant(Object obj) {
@@ -3231,12 +3246,17 @@ public final class TemporalUtil {
                 if (numOffsetTwo) {
                     return false;
                 } else {
-                    TruffleString primaryOne = getAvailableNamedTimeZoneIdentifier(timeZoneOne).getSecond();
-                    TruffleString primaryTwo = getAvailableNamedTimeZoneIdentifier(timeZoneTwo).getSecond();
-                    return Boundaries.equals(primaryOne, primaryTwo);
+                    return namedTimeZoneEquals(timeZoneOne, timeZoneTwo);
                 }
             }
         }
+    }
+
+    @TruffleBoundary
+    private static boolean namedTimeZoneEquals(TruffleString timeZoneOne, TruffleString timeZoneTwo) {
+        String primaryOne = JSDateTimeFormat.getPrimaryTimeZoneIdentifier(Strings.toJavaString(timeZoneOne));
+        String primaryTwo = JSDateTimeFormat.getPrimaryTimeZoneIdentifier(Strings.toJavaString(timeZoneTwo));
+        return primaryOne.equals(primaryTwo);
     }
 
     public static TruffleString consolidateCalendars(TruffleString one, TruffleString two, ToTemporalCalendarIdentifierNode toCalendarIdentifier) {
