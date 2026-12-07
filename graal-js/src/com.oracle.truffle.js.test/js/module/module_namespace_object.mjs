@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * Licensed under the Universal Permissive License v 1.0 as shown at http://oss.oracle.com/licenses/upl.
@@ -8,12 +8,15 @@
 load('../assert.js');
 
 import * as ns from './module_namespace_object.mjs';
+import * as other from "data:;charset=utf-8,export%20const%20answer%3D1%2C%20extra%3D2%3B";
 
 assertThrows(() => ns.answer, ReferenceError);
 assertTrue('answer' in ns);
 assertTrue(Reflect.has(ns, 'answer'));
 assertThrows(() => Object.getOwnPropertyDescriptor(ns, 'answer'), ReferenceError);
-assertThrows(() => Object.hasOwn(ns,'answer'), ReferenceError);
+// The shared property location must still be checked for an uninitialized binding.
+assertTrue(Object.hasOwn(other, 'answer'));
+assertThrows(() => Object.hasOwn(ns, 'answer'), ReferenceError);
 assertThrows(() => Object.prototype.hasOwnProperty.call(ns,'answer'), ReferenceError);
 assertThrows(() => ns.answer = 42, TypeError);
 
