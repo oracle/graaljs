@@ -334,5 +334,11 @@ describe('Buffer.utf8Slice', function() {
             var result = Buffer.prototype.utf8Slice.call(array, 1, 4);
             assert.strictEqual(result, 'foo');
         });
+        it('should throw a RangeError when the interop buffer limit is reduced', function() {
+            const javaBuffer = java.nio.ByteBuffer.allocate(4);
+            const array = new Uint8Array(new ArrayBuffer(javaBuffer));
+            javaBuffer.limit(2);
+            assert.throws(() => Buffer.prototype.utf8Slice.call(array), RangeError);
+        });
     }
 });

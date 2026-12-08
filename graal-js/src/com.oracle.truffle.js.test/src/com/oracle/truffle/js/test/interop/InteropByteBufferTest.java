@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -171,6 +171,19 @@ public class InteropByteBufferTest {
             assertEquals(jBuffer.getInt(8), 46);
             assertEquals(jBuffer.getInt(12), 0);
             assertEquals(jBuffer.getLong(16), Long.MAX_VALUE - 42);
+        }
+    }
+
+    @Test
+    public void testTypedArraySetWithReducedBufferLimit() {
+        ByteBuffer buffer = ByteBuffer.wrap(new byte[]{1, 2, 3, 4});
+        HostAccess hostAccess = HostAccess.newBuilder().allowBufferAccess(true).build();
+        try (Context context = JSTest.newContextBuilder().allowHostAccess(hostAccess).build()) {
+            context.getBindings(ID).putMember("buffer", buffer);
+            context.eval(ID, "const source = new Int8Array(buffer);");
+            buffer.limit(2);
+            assertThrows(() -> context.eval(ID, "new Int8Array(4).set(source);"), JSErrorType.RangeError);
+            assertThrows(() -> context.eval(ID, "new Uint8Array(4).set(source);"), JSErrorType.RangeError);
         }
     }
 
