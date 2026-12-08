@@ -51,31 +51,51 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
 import org.junit.Test;
 
+import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.intl.JSCollatorObject;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 
 public class LocaleCompareTest {
 
     @Test
-    public void testDefaultCollatorReuse() {
+    public void testCollatorReuse() {
         try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.LOCALE_NAME, "en-US"))) {
             helper.enterContext();
             try {
                 JSRealm realm = helper.getRealm();
-                assertNull(realm.getCachedDefaultCollator());
-                helper.runVoid("'a'.localeCompare('b', 'en'); 'a'.localeCompare('b', undefined, {});");
-                assertNull(realm.getCachedDefaultCollator());
+                assertNull(getCachedCollator(realm, Undefined.instance));
+                helper.runVoid("'a'.localeCompare('b', ['en']); 'a'.localeCompare('b', undefined, {});");
+                assertNull(getCachedCollator(realm, Undefined.instance));
                 helper.runVoid("'a'.localeCompare('b');");
-                JSCollatorObject cached = realm.getCachedDefaultCollator();
+                JSCollatorObject cached = getCachedCollator(realm, Undefined.instance);
                 assertNotNull(cached);
                 helper.runVoid("'c'.localeCompare('d', undefined, undefined); 'e'.localeCompare('f');");
-                assertSame(cached, realm.getCachedDefaultCollator());
+                assertSame(cached, getCachedCollator(realm, Undefined.instance));
                 helper.runVoid("'2'.localeCompare('10', undefined, {numeric: true}); new Intl.Collator('sv').compare('\u00e4', 'z');");
-                assertSame(cached, realm.getCachedDefaultCollator());
+                assertSame(cached, getCachedCollator(realm, Undefined.instance));
+
+                TruffleString swedish = Strings.fromJavaString("sv");
+                TruffleString english = Strings.fromJavaString("en");
+                assertTrue(helper.runBoolean("'\u00e4'.localeCompare('z', 'sv') > 0;"));
+                JSCollatorObject cachedSwedish = getCachedCollator(realm, swedish);
+                assertNotNull(cachedSwedish);
+                assertNull(getCachedCollator(realm, Undefined.instance));
+                assertTrue(helper.runBoolean("'\u00e4'.localeCompare('z', ['s', 'v'].join(''), undefined) > 0;"));
+                assertSame(cachedSwedish, getCachedCollator(realm, swedish));
+                assertTrue(helper.runBoolean("'2'.localeCompare('10', 'sv', {numeric: true}) < 0;"));
+                assertSame(cachedSwedish, getCachedCollator(realm, swedish));
+                assertTrue(helper.runBoolean("'\u00e4'.localeCompare('z', 'en') < 0;"));
+                assertNull(getCachedCollator(realm, swedish));
+                assertNotNull(getCachedCollator(realm, english));
+                assertTrue(helper.runBoolean("'\u00e4'.localeCompare('z') < 0;"));
+                assertNull(getCachedCollator(realm, english));
+                assertNotNull(getCachedCollator(realm, Undefined.instance));
             } finally {
                 helper.leaveContext();
             }
@@ -181,17 +201,17 @@ public class LocaleCompareTest {
                 JSRealm child = parent.createChildRealm();
                 var script = helper.parse("'a'.localeCompare('b');");
                 script.run(parent);
-                JSCollatorObject parentCollator = parent.getCachedDefaultCollator();
+                JSCollatorObject parentCollator = getCachedCollator(parent, Undefined.instance);
                 assertNotNull(parentCollator);
-                assertNull(child.getCachedDefaultCollator());
+                assertNull(getCachedCollator(child, Undefined.instance));
                 script.run(child);
-                JSCollatorObject childCollator = child.getCachedDefaultCollator();
+                JSCollatorObject childCollator = getCachedCollator(child, Undefined.instance);
                 assertNotNull(childCollator);
                 assertNotSame(parentCollator, childCollator);
                 script.run(parent);
                 script.run(child);
-                assertSame(parentCollator, parent.getCachedDefaultCollator());
-                assertSame(childCollator, child.getCachedDefaultCollator());
+                assertSame(parentCollator, getCachedCollator(parent, Undefined.instance));
+                assertSame(childCollator, getCachedCollator(child, Undefined.instance));
             } finally {
                 helper.leaveContext();
             }
@@ -210,16 +230,20 @@ public class LocaleCompareTest {
             english.enter();
             JSCollatorObject englishCollator;
             try {
-                englishCollator = JavaScriptLanguage.getCurrentJSRealm().getCachedDefaultCollator();
+                englishCollator = getCachedCollator(JavaScriptLanguage.getCurrentJSRealm(), Undefined.instance);
             } finally {
                 english.leave();
             }
             swedish.enter();
             try {
-                assertNotSame(englishCollator, JavaScriptLanguage.getCurrentJSRealm().getCachedDefaultCollator());
+                assertNotSame(englishCollator, getCachedCollator(JavaScriptLanguage.getCurrentJSRealm(), Undefined.instance));
             } finally {
                 swedish.leave();
             }
         }
+    }
+
+    private static JSCollatorObject getCachedCollator(JSRealm realm, Object locales) {
+        return realm.getCachedCollator(locales, TruffleString.EqualNode.getUncached());
     }
 }

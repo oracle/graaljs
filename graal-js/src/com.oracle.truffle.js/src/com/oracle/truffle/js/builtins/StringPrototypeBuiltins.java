@@ -2565,12 +2565,12 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             this.initCollatorNode = InitializeCollatorNode.createInitalizeCollatorNode(context);
         }
 
-        private JSCollatorObject getOrCreateCollator(Object locales, Object options) {
+        private JSCollatorObject getOrCreateCollator(Object locales, Object options, TruffleString.EqualNode equalsNode) {
             // Only skip argument processing when it cannot invoke user code.
-            boolean cacheable = locales == Undefined.instance && options == Undefined.instance;
+            boolean cacheable = options == Undefined.instance && (locales == Undefined.instance || locales instanceof TruffleString);
             JSRealm realm = getRealm();
             if (cacheable) {
-                JSCollatorObject cached = realm.getCachedDefaultCollator();
+                JSCollatorObject cached = realm.getCachedCollator(locales, equalsNode);
                 if (cached != null) {
                     return cached;
                 }
@@ -2578,18 +2578,19 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
             JSCollatorObject collatorObj = JSCollator.create(getContext(), realm);
             initCollatorNode.executeInit(collatorObj, locales, options);
             if (cacheable) {
-                realm.setCachedDefaultCollator(collatorObj);
+                realm.setCachedCollator(locales, collatorObj);
             }
             return collatorObj;
         }
 
         @Specialization
         protected int localeCompare(Object thisObj, Object thatObj, Object locales, Object options,
-                        @Cached JSToStringNode toString2Node) {
+                        @Cached JSToStringNode toString2Node,
+                        @Cached TruffleString.EqualNode equalsNode) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
             TruffleString thatStr = toString2Node.executeString(thatObj);
-            JSCollatorObject collator = getOrCreateCollator(locales, options);
+            JSCollatorObject collator = getOrCreateCollator(locales, options, equalsNode);
             return JSCollator.compare(collator, Strings.toJavaString(thisStr), Strings.toJavaString(thatStr));
         }
     }
