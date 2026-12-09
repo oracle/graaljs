@@ -16,5 +16,5 @@ testRun.on('test:pass', common.mustCall((test) => {
 
 testRun.on('test:fail', common.mustCall((test) => {
   assert.strictEqual(test.name, testFile);
-  assert.match(test.details.error.toString(), /TypeError: Cannot read properties of null/);
+  assert.match(test.details.error.toString(), /TypeError: Cannot read (?:properties|property 'x') of null/);
 }));
