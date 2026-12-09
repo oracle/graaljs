@@ -889,14 +889,18 @@ public final class TypedArrayPrototypeBuiltins extends JSBuiltinsContainer.Switc
         abstract void execute(Node node, JSArrayBufferObject sourceBuffer, int sourceByteIndex, ByteBuffer targetByteBuffer, int targetByteIndex, int byteLength);
 
         @Specialization
-        static void doReadBuffer(JSArrayBufferObject sourceBuffer, int sourceByteIndex,
+        static void doReadBuffer(Node node, JSArrayBufferObject sourceBuffer, int sourceByteIndex,
                         ByteBuffer targetByteBuffer, int targetByteIndex,
                         int byteLength,
-                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interopLibrary) {
+                        @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interopLibrary,
+                        @Cached InlinedBranchProfile errorBranch) {
             assert targetByteBuffer.hasArray();
             try {
                 interopLibrary.readBuffer(sourceBuffer, sourceByteIndex, targetByteBuffer.array(), targetByteBuffer.arrayOffset() + targetByteIndex, byteLength);
-            } catch (InvalidBufferOffsetException | UnsupportedMessageException e) {
+            } catch (InvalidBufferOffsetException e) {
+                errorBranch.enter(node);
+                throw Errors.createRangeErrorInvalidBufferOffset();
+            } catch (UnsupportedMessageException e) {
                 throw CompilerDirectives.shouldNotReachHere(e);
             }
         }
