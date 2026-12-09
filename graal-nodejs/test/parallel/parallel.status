@@ -110,6 +110,7 @@ test-v8-flags: FAIL
 
 # heapsnapshot/heapdump/EmbedderGraph is not supported
 test-heapdump-async-hooks-init-promise: SKIP
+test-heapdump-fs-mkdir-recursive: SKIP
 test-heapsnapshot-near-heap-limit-by-api-in-worker: SKIP
 test-heapsnapshot-near-heap-limit-worker: SKIP
 test-http2-ping-settings-heapdump: SKIP
@@ -119,6 +120,9 @@ test-worker-heap-snapshot: SKIP
 
 # https://example.com does not work in CI
 test-https-agent-unref-socket: SKIP
+
+# object not collected because BoundFunctionInstanceCallNode keeps it alive
+test-http2-server-peer-goaway-unread-body-gc: FAIL
 
 # missing support for ModifyCodeGenerationFromStringsCallback
 test-source-map-api: FAIL
@@ -216,6 +220,7 @@ test-snapshot-gzip: FAIL
 test-snapshot-incompatible: FAIL
 test-snapshot-namespaced-builtin: FAIL
 test-snapshot-net: FAIL
+test-snapshot-perf-hooks-gc-observer: FAIL
 test-snapshot-reproducible: FAIL
 test-snapshot-stack-trace-limit: FAIL
 test-snapshot-stack-trace-limit-mutation: FAIL
