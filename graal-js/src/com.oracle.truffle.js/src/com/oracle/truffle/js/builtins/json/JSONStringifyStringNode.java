@@ -656,7 +656,7 @@ public abstract class JSONStringifyStringNode extends JavaScriptBaseNode {
     private static void jsonQuoteEscapedChar(StringBuilderProfile stringBuilderProfile, TruffleStringBuilderUTF16 sb, char ch,
                     TruffleStringBuilder.AppendCharUTF16Node appendCharNode,
                     TruffleStringBuilder.AppendStringNode appendStringNode) {
-        assert ch < ' ' || ch == '"' || ch == '\\' : ch;
+        assert isJsonEscapedChar(ch) : ch;
         if (ch == '\b') {
             stringBuilderProfile.append(appendStringNode, sb, Strings.BACKSLASH_B);
         } else if (ch == '\f') {
