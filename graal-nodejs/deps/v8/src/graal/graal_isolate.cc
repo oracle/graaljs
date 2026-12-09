@@ -1309,6 +1309,10 @@ void GraalIsolate::Deinitialize(bool exit, int status) {
     env->functions->CallVoidMethod(env, access_, method_id, exit, status);
 
     // Release global references
+    while (!microtasks.empty()) {
+        env->DeleteGlobalRef(microtasks.front().embedder_data);
+        microtasks.pop();
+    }
     env->DeleteGlobalRef(object_class_);
     env->DeleteGlobalRef(access_class_);
     env->DeleteGlobalRef(access_);
@@ -1644,14 +1648,39 @@ v8::WasmStreamingCallback GraalIsolate::GetWasmStreamingCallback() {
 }
 
 void GraalIsolate::EnqueueMicrotask(v8::MicrotaskCallback microtask, void* data) {
-    microtasks.push_back(std::pair<v8::MicrotaskCallback, void*>(microtask, data));
+    JNI_CALL(jobject, embedder_data, this, GraalAccessMethod::isolate_get_continuation_preserved_embedder_data, Object);
+    JNIEnv* env = GetJNIEnv();
+    microtasks.push({microtask, data, env->NewGlobalRef(embedder_data)});
+    env->DeleteLocalRef(embedder_data);
 }
 
 void GraalIsolate::RunMicrotasks() {
-    for (std::pair<v8::MicrotaskCallback, void*> pair : microtasks) {
-        pair.first(pair.second);
+    if (!microtasks.empty()) {
+        JNIEnv* env = GetJNIEnv();
+        JNI_CALL(jobject, previous_embedder_data, this, GraalAccessMethod::isolate_get_continuation_preserved_embedder_data, Object);
+        jthrowable exception = nullptr;
+        while (!microtasks.empty()) {
+            NativeMicrotask task = microtasks.front();
+            microtasks.pop();
+            JNI_CALL_VOID(this, GraalAccessMethod::isolate_set_continuation_preserved_embedder_data, task.embedder_data);
+            env->DeleteGlobalRef(task.embedder_data);
+            task.callback(task.data);
+            exception = env->ExceptionOccurred();
+            if (exception != nullptr) {
+                env->ExceptionClear();
+            }
+            JNI_CALL_VOID(this, GraalAccessMethod::isolate_set_continuation_preserved_embedder_data, previous_embedder_data);
+            if (exception != nullptr) {
+                break;
+            }
+        }
+        env->DeleteLocalRef(previous_embedder_data);
+        if (exception != nullptr) {
+            env->Throw(exception);
+            env->DeleteLocalRef(exception);
+            return;
+        }
     }
-    microtasks.clear();
 
     // Enter "dummy TryCatch" to ensure that TryCatchExists() returns true
     // for microtasks (i.e., fatal error handler is not invoked when an error occurs).

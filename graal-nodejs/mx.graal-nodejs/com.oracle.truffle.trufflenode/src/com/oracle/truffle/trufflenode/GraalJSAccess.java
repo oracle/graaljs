@@ -358,6 +358,8 @@ public final class GraalJSAccess {
 
     private static final Symbol RESOLVER_RESOLVE = Symbol.createPrivate(RESOLVE);
     private static final Symbol RESOLVER_REJECT = Symbol.createPrivate(REJECT);
+    private static final HiddenKey MICROTASK_CALLBACK = new HiddenKey("MicrotaskCallback");
+    private static final HiddenKey MICROTASK_EMBEDDER_DATA = new HiddenKey("MicrotaskEmbedderData");
 
     public static final HiddenKey HOLDER_KEY = new HiddenKey("Holder");
     public static final HiddenKey ACCESSOR_KEY = new HiddenKey("Accessor");
@@ -3665,7 +3667,34 @@ public final class GraalJSAccess {
     }
 
     public void isolateEnqueueMicrotask(Object microtask) {
-        agent.enqueuePromiseJob((JSFunctionObject) microtask);
+        JSRealm realm = ((JSFunctionObject) microtask).getRealm();
+        JSContext context = realm.getContext();
+        JSFunctionData functionData = getContextEmbedderData(context).getOrCreateFunctionData(ContextData.FunctionKey.RunMicrotask, GraalJSAccess::createRunMicrotask);
+        JSFunctionObject job = JSFunction.create(realm, functionData);
+        JSObjectUtil.putHiddenProperty(job, MICROTASK_CALLBACK, microtask);
+        JSObjectUtil.putHiddenProperty(job, MICROTASK_EMBEDDER_DATA, agent.getContinuationPreservedEmbedderData());
+        agent.enqueuePromiseJob(job);
+    }
+
+    private static JSFunctionData createRunMicrotask(JSContext context) {
+        JavaScriptRootNode root = new JavaScriptRootNode() {
+            @Child private PropertyGetNode getCallback = PropertyGetNode.createGetHidden(MICROTASK_CALLBACK, context);
+            @Child private PropertyGetNode getEmbedderData = PropertyGetNode.createGetHidden(MICROTASK_EMBEDDER_DATA, context);
+
+            @Override
+            public Object execute(VirtualFrame frame) {
+                JSFunctionObject job = (JSFunctionObject) JSArguments.getFunctionObject(frame.getArguments());
+                JSFunctionObject callback = (JSFunctionObject) getCallback.getValue(job);
+                var agent = getRealm().getAgent();
+                Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(getEmbedderData.getValue(job));
+                try {
+                    return JSFunction.call(callback, Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
+                } finally {
+                    agent.setContinuationPreservedEmbedderData(previousEmbedderData);
+                }
+            }
+        };
+        return JSFunctionData.createCallOnly(context, root.getCallTarget(), 0, Strings.EMPTY_STRING);
     }
 
     public void isolateSchedulePauseOnNextStatement() {

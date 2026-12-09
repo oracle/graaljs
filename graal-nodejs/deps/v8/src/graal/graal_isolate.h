@@ -48,6 +48,7 @@
 #include "include/v8-platform.h"
 #include "jni.h"
 #include "microtask_queue.h"
+#include <queue>
 #include <string.h>
 #include <vector>
 #ifdef DEBUG
@@ -815,7 +816,12 @@ private:
     std::vector<GraalHandleContent*> handles;
     std::vector<std::tuple<GCCallbackType, void*, void*>> prolog_callbacks;
     std::vector<std::tuple<GCCallbackType, void*, void*>> epilog_callbacks;
-    std::vector<std::pair<v8::MicrotaskCallback, void*>> microtasks;
+    struct NativeMicrotask {
+        v8::MicrotaskCallback callback;
+        void* data;
+        jobject embedder_data;
+    };
+    std::queue<NativeMicrotask> microtasks;
     std::vector<GraalValue*> function_template_data;
     std::vector<v8::FunctionCallback> function_template_callbacks;
     JavaVM* jvm_;

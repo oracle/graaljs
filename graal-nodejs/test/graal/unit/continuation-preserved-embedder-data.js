@@ -52,9 +52,17 @@ describe('ContinuationPreservedEmbedderData', function () {
     it('isolates AsyncLocalStorage during each finalization callback', function () {
         runInChild(checkFinalizationRegistry);
     });
+
+    it('preserves embedder data for JavaScript microtasks', function () {
+        runInChild(checkJavaScriptMicrotasks);
+    });
+
+    it('preserves embedder data for native microtasks', function () {
+        runInChild(checkNativeMicrotasks, require.resolve('./_unit'));
+    });
 });
 
-function runInChild(check) {
+function runInChild(check, ...args) {
     const result = spawnSync(process.execPath, [
         ...process.execArgv,
         '--expose-internals',
@@ -66,7 +74,8 @@ function runInChild(check) {
                 throw new Error('ContinuationPreservedEmbedderData checks did not finish');
             }, 10000);
             (${check})().then(() => clearTimeout(timeout));
-        `
+        `,
+        ...args,
     ], { encoding: 'utf8', timeout: 30000 });
     assert.ifError(result.error);
     assert.strictEqual(result.status, 0, result.stderr);
@@ -200,4 +209,69 @@ async function checkFinalizationRegistry() {
     for (const registry of registries) {
         assert.strictEqual(registry.unregister(token), false);
     }
+}
+
+async function checkJavaScriptMicrotasks() {
+    const assert = require('node:assert/strict');
+    const { AsyncLocalStorage } = require('node:async_hooks');
+    const { internalBinding } = require('internal/test/binding');
+    const {
+        getContinuationPreservedEmbedderData: get,
+        setContinuationPreservedEmbedderData: set,
+    } = internalBinding('async_context_frame');
+    const { enqueueMicrotask, runMicrotasks } = internalBinding('task_queue');
+
+    const embedderData = [];
+    set('JavaScript enqueue');
+    enqueueMicrotask(() => {
+        embedderData.push(get());
+        set('JavaScript update');
+    });
+    set(undefined);
+    enqueueMicrotask(() => embedderData.push(get()));
+    set('checkpoint');
+    runMicrotasks();
+    assert.deepStrictEqual(embedderData, ['JavaScript enqueue', undefined]);
+    assert.strictEqual(get(), 'checkpoint');
+
+    set(undefined);
+    const storage = new AsyncLocalStorage();
+    const stores = [];
+    queueMicrotask(() => {
+        stores.push(storage.getStore());
+        storage.enterWith('microtask update');
+    });
+    queueMicrotask(() => stores.push(storage.getStore()));
+    storage.run('enqueue store', () => {
+        queueMicrotask(() => stores.push(storage.getStore()));
+    });
+    storage.run('checkpoint store', () => {
+        runMicrotasks();
+        assert.strictEqual(storage.getStore(), 'checkpoint store');
+    });
+    assert.deepStrictEqual(stores, [undefined, undefined, 'enqueue store']);
+}
+
+async function checkNativeMicrotasks() {
+    const assert = require('node:assert/strict');
+    const { internalBinding } = require('internal/test/binding');
+    const { Isolate_EnqueueNativeMicrotask: enqueueNativeMicrotask } = require(process.argv[1]);
+    const {
+        getContinuationPreservedEmbedderData: get,
+        setContinuationPreservedEmbedderData: set,
+    } = internalBinding('async_context_frame');
+    const { runMicrotasks } = internalBinding('task_queue');
+
+    const embedderData = [];
+    set('native enqueue');
+    enqueueNativeMicrotask((data) => {
+        embedderData.push(data);
+        set('native update');
+    });
+    set(undefined);
+    enqueueNativeMicrotask((data) => embedderData.push(data));
+    set('checkpoint');
+    runMicrotasks();
+    assert.deepStrictEqual(embedderData, ['native enqueue', undefined]);
+    assert.strictEqual(get(), 'checkpoint');
 }
