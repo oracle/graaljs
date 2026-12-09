@@ -297,11 +297,20 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
         debug('Propagate error event from tunneled socket to tunnel socket');
         afterSocket(err, tunneldSocket);
       };
-      tunneldSocket = tls.connect(requestOptions, () => {
-        debug('TLS handshake over tunnel succeeded');
-        tunneldSocket.removeListener('error', onTLSHandshakeError);
-        afterSocket(null, tunneldSocket);
-      });
+      // tls.connect() validates options synchronously, and here it runs after
+      // https.request() has returned, so a throw would be uncaught.
+      try {
+        tunneldSocket = tls.connect(requestOptions, () => {
+          debug('TLS handshake over tunnel succeeded');
+          tunneldSocket.removeListener('error', onTLSHandshakeError);
+          afterSocket(null, tunneldSocket);
+        });
+      } catch (err) {
+        debug('tls.connect() over tunnel threw', err);
+        socket.destroy();
+        afterSocket(err, socket);
+        return true;
+      }
       if (requestOptions[kPerRequestCheckServerIdentity])
         tunneldSocket[kPerRequestCheckServerIdentity] = true;
       tunneldSocket.on('free', () => {
@@ -499,6 +508,21 @@ function Agent(options) {
 ObjectSetPrototypeOf(Agent.prototype, HttpAgent.prototype);
 ObjectSetPrototypeOf(Agent, HttpAgent);
 Agent.prototype.createConnection = createConnection;
+Agent.prototype.addRequest = function addRequest(req, options, port, localAddress) {
+  // Tag custom per-request checks before selecting a cached session or socket.
+  if (options?.[kPerRequestCheckServerIdentity] === undefined &&
+      options?.checkServerIdentity !== undefined &&
+      options.checkServerIdentity !== tls.checkServerIdentity &&
+      this.options.checkServerIdentity === undefined) {
+    options = {
+      ...options,
+      [kPerRequestCheckServerIdentity]: ++perRequestCheckServerIdentityIndex,
+    };
+  }
+
+  return FunctionPrototypeCall(HttpAgent.prototype.addRequest, this,
+                               req, options, port, localAddress);
+};
 Agent.prototype.keepSocketAlive = function keepSocketAlive(socket) {
   if (socket[kPerRequestCheckServerIdentity])
     return false;

@@ -108,6 +108,19 @@ const tests = [
     cert: { subject: {}, subjectaltname: 'IP Address:::1' }
   },
 
+  // Bracketed IPv6 hosts are also matched against IP address SANs.
+  {
+    host: '[::1]',
+    cert: { subject: {}, subjectaltname: 'IP Address:::1' }
+  },
+
+  // A bracketed IPv6 host must not match a DNS name SAN.
+  {
+    host: '[::1]',
+    cert: { subject: {}, subjectaltname: 'DNS:[::1]' },
+    error: 'IP: [::1] is not in the cert\'s list: '
+  },
+
   // IPv6 hosts and SANs are matched canonically.
   {
     host: '2001:db8::1',
@@ -138,10 +151,13 @@ const tests = [
     cert: { subject: { CN: '*.a.com' } },
     error: 'Host: ba.com. is not cert\'s CN: *.a.com'
   },
+  // A hostname containing a forbidden host code point (here a line feed) is
+  // rejected instead of being silently normalized and matched: domainToASCII()
+  // would drop the control character, producing a host that was never asked for.
   {
     host: '\n.b.com',
     cert: { subject: { CN: '*n.b.com' } },
-    error: 'Host: \n.b.com. is not cert\'s CN: *n.b.com'
+    error: 'Host contains a forbidden host code point'
   },
   { host: 'b.a.com',
     cert: {
@@ -268,6 +284,14 @@ const tests = [
       subject: {}
     },
     error: 'Host: bad.x.example.com. is not in the cert\'s altnames: DNS:bad..example.com'
+  },
+  {
+    host: 'host..',
+    cert: {
+      subjectaltname: 'DNS:host',
+      subject: {}
+    },
+    error: 'Host: host.. is not in the cert\'s altnames: DNS:host'
   },
   {
     host: 'x.example.com',
@@ -432,6 +456,28 @@ const tests = [
       subject: {},
     },
   },
+  // domainToASCII() is implemented on top of the URL host parser, which stops at
+  // path/query/fragment delimiters and percent-decodes. Reject hostnames that
+  // would be silently truncated or otherwise transformed, so the certificate is
+  // never validated against a host the application did not ask for (e.g.
+  // "agent1/.bank.example" must not be verified as "agent1").
+  ...[
+    ['agent1/.bank.example'],
+    ['agent1?.bank.example'],
+    ['agent1#.bank.example'],
+    ['agent1\\.bank.example'],
+    ['ag%65nt1'],
+    ['ag@ent1'],
+    ['ag:ent1'],
+    ['ag ent1'],
+  ].map(([host]) => ({
+    host,
+    cert: {
+      subjectaltname: 'DNS:agent1',
+      subject: {},
+    },
+    error: 'Host contains a forbidden host code point',
+  })),
   {
     host: 'localhost', cert: {
       subjectaltname: 'DNS:a.com',

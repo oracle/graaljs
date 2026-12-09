@@ -39,6 +39,8 @@ const {
 
 assertCrypto();
 
+const { openssl_is_boringssl: isBoringSSL } = process.features;
+
 const { setImmediate } = require('timers');
 const assert = require('internal/assert');
 const crypto = require('crypto');
@@ -112,10 +114,13 @@ const kPskCallback = Symbol('pskcallback');
 const kPskIdentityHint = Symbol('pskidentityhint');
 const kPendingSession = Symbol('pendingSession');
 const kIsVerified = Symbol('verified');
+const kSessionServername = Symbol('session-servername');
 
 const noop = () => {};
 
-const kTLSSessionStatePrefix = Buffer.from('\0nodejs:tls:session:1\0');
+const kTLSSessionStatePrefix = Buffer.from('\0nodejs:tls:session:2\0');
+const kTLSServerSessionStatePrefix =
+  Buffer.from('\0nodejs:tls:server-session:2\0');
 
 function getSessionServerIdentity(options) {
   return options?.servername ||
@@ -124,41 +129,57 @@ function getSessionServerIdentity(options) {
          'localhost';
 }
 
-function wrapSessionState(session, options) {
-  if (!Buffer.isBuffer(session) || options?.isServer)
+function wrapSessionStateForIdentity(session, servername, prefix, authorized) {
+  if (!Buffer.isBuffer(session))
     return session;
 
-  const servername = Buffer.from(getSessionServerIdentity(options), 'utf8');
+  servername = Buffer.from(servername, 'utf8');
+  const flags = Buffer.from([authorized ? 1 : 0]);
   const servernameLength = Buffer.allocUnsafe(2);
   servernameLength.writeUInt16BE(servername.length, 0);
 
   return Buffer.concat([
-    kTLSSessionStatePrefix,
+    prefix,
+    flags,
     servernameLength,
     servername,
     session,
   ]);
 }
 
-function unwrapSessionState(session) {
+function wrapSessionState(session, options, authorized) {
+  if (!Buffer.isBuffer(session) || options?.isServer)
+    return session;
+
+  return wrapSessionStateForIdentity(
+    session,
+    getSessionServerIdentity(options),
+    kTLSSessionStatePrefix,
+    authorized,
+  );
+}
+
+function unwrapSessionState(session, prefix) {
   if (!Buffer.isBuffer(session) ||
-      session.length < kTLSSessionStatePrefix.length + 2 ||
+      session.length < prefix.length + 3 ||
       Buffer.compare(
-        session.subarray(0, kTLSSessionStatePrefix.length),
-        kTLSSessionStatePrefix,
+        session.subarray(0, prefix.length),
+        prefix,
       ) !== 0) {
     return;
   }
 
-  const start = kTLSSessionStatePrefix.length;
-  const servernameLength = session.readUInt16BE(start);
-  const servernameStart = start + 2;
+  const start = prefix.length;
+  const flags = session[start];
+  const servernameLength = session.readUInt16BE(start + 1);
+  const servernameStart = start + 3;
   const servernameEnd = servernameStart + servernameLength;
   if (session.length < servernameEnd)
     return;
 
   return {
     servername: session.toString('utf8', servernameStart, servernameEnd),
+    authorized: (flags & 1) !== 0,
     session: session.subarray(servernameEnd),
   };
 }
@@ -170,12 +191,19 @@ function getSessionForReuse(session, options) {
   if (options?.isServer)
     return session;
 
-  const wrappedSession = unwrapSessionState(session);
+  const wrappedSession = unwrapSessionState(session, kTLSSessionStatePrefix);
   if (wrappedSession !== undefined) {
     const servername = getSessionServerIdentity(options);
     if (wrappedSession.servername !== servername) {
       debug('ignore session for %s: authenticated for %s',
             servername, wrappedSession.servername);
+      return;
+    }
+
+    if (!wrappedSession.authorized &&
+        options?.rejectUnauthorized !== false) {
+      debug('ignore unauthorized session for verified client connection to %s',
+            servername);
       return;
     }
 
@@ -192,6 +220,35 @@ function getSessionForReuse(session, options) {
 }
 
 let ipServernameWarned = false;
+
+function getServerSessionForReuse(session, servername) {
+  if (session == null)
+    return session;
+
+  if (typeof session === 'string')
+    session = Buffer.from(session, 'latin1');
+
+  if (!Buffer.isBuffer(session) && isArrayBufferView(session))
+    session = Buffer.from(session.buffer, session.byteOffset, session.byteLength);
+
+  const wrappedSession = unwrapSessionState(
+    session,
+    kTLSServerSessionStatePrefix,
+  );
+  if (wrappedSession === undefined) {
+    debug('ignore unbound external server session for %s', servername);
+    return;
+  }
+
+  if (wrappedSession.servername !== servername) {
+    debug('ignore external server session for %s: authenticated for %s',
+          servername, wrappedSession.servername);
+    return;
+  }
+
+  return wrappedSession.session;
+}
+
 let tlsTracingWarned = false;
 
 // Server side times how long a handshake is taking to protect against slow
@@ -254,6 +311,10 @@ function loadSession(hello) {
     return;
   }
 
+  // The native ClientHello callback pins the SNI before this callback.
+  const servername = owner.servername ?? '';
+  owner[kSessionServername] = servername;
+
   let once = false;
   function onSession(err, session) {
     debug('server resumeSession callback(err %j, sess? %s)', err, !!session);
@@ -267,7 +328,9 @@ function loadSession(hello) {
     if (owner._handle === null)
       return owner.destroy(new ERR_SOCKET_CLOSED());
 
-    owner._handle.loadSession(session);
+    owner._handle.loadSession(
+      getServerSessionForReuse(session, servername),
+    );
     // Session is loaded. Let the handshake continue.
     owner._handle.clientHelloDone();
   }
@@ -283,7 +346,6 @@ function loadSession(hello) {
           return true;
         }
       })())) {
-    // Sessions without identifiers can't be resumed.
     // Sessions with tickets can be resumed directly from the ticket, no server
     // session storage is necessary.
     // Without a call to a resumeSession listener, a session will never be
@@ -438,11 +500,14 @@ function requestOCSPDone(socket) {
 function onnewsessionclient(sessionId, session) {
   debug('client emit session');
   const owner = this[owner_symbol];
-  const wrappedSession = wrapSessionState(session, owner[kConnectOptions]);
   if (owner[kIsVerified]) {
-    owner.emit('session', wrappedSession);
+    owner.emit('session', wrapSessionState(
+      session,
+      owner[kConnectOptions],
+      owner.authorized,
+    ));
   } else {
-    owner[kPendingSession] = wrappedSession;
+    owner[kPendingSession] = session;
   }
 }
 
@@ -478,7 +543,14 @@ function onnewsession(sessionId, session) {
 
   let hasEmitted = false;
   try {
-    hasEmitted = owner.server.emit('newSession', sessionId, session, done);
+    const wrappedSession = wrapSessionStateForIdentity(
+      session,
+      owner[kSessionServername] ?? '',
+      kTLSServerSessionStatePrefix,
+    );
+    hasEmitted = owner.server.emit(
+      'newSession', sessionId, wrappedSession, done,
+    );
   } catch (err) {
     owner.server.emit('error', err);
   }
@@ -1133,7 +1205,7 @@ TLSSocket.prototype.renegotiate = function(options, callback) {
     this._handle.renegotiate();
   } catch (err) {
     const isBoringSSLRenegotiationUnsupported =
-      process.features.openssl_is_boringssl &&
+      isBoringSSL &&
       err?.code === 'ERR_SSL_FUNCTION_SHOULD_NOT_HAVE_BEEN_CALLED';
     const error = isBoringSSLRenegotiationUnsupported ?
       new ERR_TLS_RENEGOTIATION_UNSUPPORTED() : err;
@@ -1268,6 +1340,7 @@ TLSSocket.prototype.getSession = function() {
   return wrapSessionState(
     this._handle.getSession(),
     this[kConnectOptions] || this._tlsOptions,
+    this.authorized,
   );
 };
 
@@ -1338,6 +1411,9 @@ function makeSocketMethodProxy(name) {
 
 
 function onServerSocketSecure() {
+  // Reset auth on every handshake or renegotiate:
+  this.authorized = false;
+  this.authorizationError = null;
   if (this._requestCert) {
     const verifyError = this._handle.verifyError();
     if (verifyError) {
@@ -1834,8 +1910,13 @@ function onConnectSecure() {
   this[kIsVerified] = true;
   const session = this[kPendingSession];
   this[kPendingSession] = null;
-  if (session)
-    this.emit('session', session);
+  if (session) {
+    this.emit('session', wrapSessionState(
+      session,
+      this[kConnectOptions],
+      this.authorized,
+    ));
+  }
 
   this.removeListener('end', onConnectEnd);
 }

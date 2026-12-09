@@ -22,10 +22,6 @@ test-typescript-eval                 : FAIL
 # transient test failure tracked under GR-61384
 test-esm-long-path-win               : SKIP
 
-[$system==linux || $system==freebsd]
-# https://github.com/nodejs/node/issues/47836
-test-esm-loader-http-imports: PASS,FLAKY
-
 [$arch==arm || $arch==arm64]
 # https://github.com/nodejs/node/issues/47297
 test-wasm-web-api: SKIP
