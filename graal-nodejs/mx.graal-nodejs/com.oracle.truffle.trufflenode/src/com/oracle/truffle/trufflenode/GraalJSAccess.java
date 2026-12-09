@@ -204,7 +204,6 @@ import com.oracle.truffle.js.runtime.Evaluator;
 import com.oracle.truffle.js.runtime.GraalJSException;
 import com.oracle.truffle.js.runtime.ImportMetaInitializer;
 import com.oracle.truffle.js.runtime.ImportModuleDynamicallyCallback;
-import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSAgentWaiterList;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
@@ -274,7 +273,6 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModuleObject;
 import com.oracle.truffle.js.runtime.interop.JSInteropUtil;
 import com.oracle.truffle.js.runtime.objects.AbstractModuleRecord;
-import com.oracle.truffle.js.runtime.objects.AsyncContext;
 import com.oracle.truffle.js.runtime.objects.CyclicModuleRecord;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
 import com.oracle.truffle.js.runtime.objects.JSCopyableObject;
@@ -360,7 +358,6 @@ public final class GraalJSAccess {
 
     private static final Symbol RESOLVER_RESOLVE = Symbol.createPrivate(RESOLVE);
     private static final Symbol RESOLVER_REJECT = Symbol.createPrivate(REJECT);
-    private static final Symbol CONTINUATION_DATA_SYMBOL = Symbol.createPrivate(Strings.constant("continuationData"));
 
     public static final HiddenKey HOLDER_KEY = new HiddenKey("Holder");
     public static final HiddenKey ACCESSOR_KEY = new HiddenKey("Accessor");
@@ -3164,7 +3161,7 @@ public final class GraalJSAccess {
         class GetContinuationPreservedEmbedderData extends JavaScriptRootNode {
             @Override
             public Object execute(VirtualFrame frame) {
-                return getContinuationPreservedEmbedderData(getRealm());
+                return getRealm().getAgent().getContinuationPreservedEmbedderData();
             }
         }
         CallTarget callTarget = new GetContinuationPreservedEmbedderData().getCallTarget();
@@ -3180,7 +3177,7 @@ public final class GraalJSAccess {
                 if (JSArguments.getUserArgumentCount(args) != 0) {
                     data = JSArguments.getUserArgument(args, 0);
                 }
-                setContinuationPreservedEmbedderData(getRealm(), data);
+                getRealm().getAgent().setContinuationPreservedEmbedderData(data);
                 return Undefined.instance;
             }
         }
@@ -3189,21 +3186,11 @@ public final class GraalJSAccess {
     }
 
     public Object isolateGetContinuationPreservedEmbedderData() {
-        return getContinuationPreservedEmbedderData(mainJSRealm);
-    }
-
-    private static Object getContinuationPreservedEmbedderData(JSRealm realm) {
-        return realm.getAgent().getAsyncContextMapping().getOrDefault(CONTINUATION_DATA_SYMBOL, Undefined.instance);
+        return agent.getContinuationPreservedEmbedderData();
     }
 
     public void isolateSetContinuationPreservedEmbedderData(Object data) {
-        setContinuationPreservedEmbedderData(mainJSRealm, data == null ? Undefined.instance : data);
-    }
-
-    private static void setContinuationPreservedEmbedderData(JSRealm realm, Object data) {
-        JSAgent agent = realm.getAgent();
-        AsyncContext asyncContext = agent.getAsyncContextMapping();
-        agent.asyncContextSwap(asyncContext.withMapping(CONTINUATION_DATA_SYMBOL, data));
+        agent.setContinuationPreservedEmbedderData(data == null ? Undefined.instance : data);
     }
 
     public void contextSetPointerInEmbedderData(Object context, int index, long pointer) {

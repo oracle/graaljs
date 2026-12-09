@@ -143,6 +143,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
             JobCallback handler = reaction.getHandler();
             assert promiseCapability != null || handler != null;
             JSAgent agent = getRealm().getAgent();
+            Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(reaction.getContinuationPreservedEmbedderData());
             var previousContextMapping = agent.asyncContextSwap(reaction.getAsyncContextMapping());
 
             try {
@@ -186,6 +187,7 @@ public abstract class PromiseReactionJobNode extends JavaScriptBaseNode {
                 return status;
             } finally {
                 agent.asyncContextSwap(previousContextMapping);
+                agent.setContinuationPreservedEmbedderData(previousEmbedderData);
             }
         }
 

@@ -158,9 +158,11 @@ public final class JSFinalizationRegistry extends JSNonProxy implements JSConstr
         while ((cell = removeCellEmptyTarget(finalizationRegistry)) != null) {
             assert (cell.getWeakRefTarget().get() == null);
             AsyncContext previousContextMapping = agent.asyncContextSwap(asyncContext);
+            Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(Undefined.instance);
             try {
                 JSRuntime.call(callback, Undefined.instance, new Object[]{cell.getHeldValue()});
             } finally {
+                agent.setContinuationPreservedEmbedderData(previousEmbedderData);
                 agent.asyncContextSwap(previousContextMapping);
             }
         }
