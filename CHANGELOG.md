@@ -9,6 +9,7 @@ See [release calendar](https://www.graalvm.org/release-calendar/) for release da
 * Added support for [WebAssembly JS String Builtins](https://github.com/WebAssembly/js-string-builtins), including the `builtins: ["js-string"]` and `importedStringConstants` compile options.
 * Added a new bytecode interpreter, available behind the experimental option `--js.bci=true`. The AST interpreter remains the default.
 * Contexts using the `CONSTRAINED` sandbox policy or stricter now default to the `en-US` locale and UTC time zone instead of host defaults. Explicit `js.locale` and `Context.Builder.timeZone` settings are preserved.
+* Updated Node.js to version 24.24.0.
 
 ## Version 25.6
 * Updated Node.js to version 24.22.3.
