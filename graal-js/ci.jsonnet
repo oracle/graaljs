@@ -122,8 +122,8 @@ local ci = import '../ci.jsonnet';
     local optimized = config == 'default';
     local suite_args = {
       upstream: [],
-      profile: ['--profile', '--min-iterations-file', 'benchmarks/jetstream3/ci-min-iterations.json'],
-      interpreter: ['--iteration-count', '2', '--worst-case-count', '1'],
+      profile: ['--single-realm', '--profile', '--min-iterations-file', 'benchmarks/jetstream3/ci-min-iterations.json'],
+      interpreter: ['--single-realm', '--iteration-count', '2', '--worst-case-count', '1'],
     }[mode];
     local bench = ['mx', 'benchmark', '--tracker=rsspercentiles', '--include-metrics=throughput,latency,time,max-rss'];
     local run(vm, prefix) = [

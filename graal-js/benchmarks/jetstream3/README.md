@@ -14,11 +14,30 @@ mx --env ce-js-bench benchmark --tracker=rsspercentiles --results-file jetstream
 
 The wildcard starts each workload in a fresh shell. mx records its official dimensionless score as `throughput` (unit `#`) and its named phase times as `latency` in milliseconds. For ordinary iterative workloads, upstream `Average` is the mean of **all iterations after the first**, including any compilation during those iterations. The CLI JSON contains aggregates. It omits the ordered samples, their start times and process memory. [Pinned scoring code](https://github.com/WebKit/JetStream/blob/06785cf861ac44855f168cbbe829278c2802e6de/JetStreamDriver.js#L1490-L1529)
 
+## Run workloads in separate processes
+
+Add `--single-realm` to the suite arguments (after the second `--`) with a GraalJS standalone or V8. Each engine runs the pinned CLI as coordinator and executes each component in the main realm of a fresh process of that same engine. Select `--js-config=interpreter` and `--iteration-count 2 --worst-case-count 1` for GraalJS interpreter measurements.
+
+```bash
+workloads='jetstream3:*[richards,Sunspider,8bitbench-wasm]'
+profile=(--single-realm --profile --min-iterations-file benchmarks/jetstream3/ci-min-iterations.json)
+mx --env ce-js-bench benchmark --tracker=rsspercentiles --results-file graaljs.json \
+    "$workloads" -- "${native[@]}" -- "${profile[@]}"
+mx --env ce-js-bench benchmark --tracker=rsspercentiles --results-file v8.json \
+    "$workloads" -- --js=v8 --js-config=default -- "${profile[@]}"
+```
+
+mx applies [the CLI and driver patch](jetstream-3.0.patch) to a private build directory keyed by archive and patch digests. It requires the `patch` utility and carries the existing [CLI parameter-map fix](https://github.com/WebKit/JetStream/commit/cf1ab5ed91cb4514ebeb31004215e4c1d6d300e5) and [Worst comparator fix](https://github.com/WebKit/JetStream/pull/338) for this release. All engines receive measurement settings as CLI arguments. With process isolation, mx passes the resolved workload command to the coordinator as a JSON argument vector (`--child-command`) and provides a private directory (`--workload-launcher-dir`). At `ShellScripts.run`, the coordinator serializes the ordered scripts, generated timing loop and validator, and preload descriptors. GraalJS uses `$EXEC` to send this request on stdin. V8's `os.system` takes an argument vector and the child reads the request from a UTF-8 file. Both engines start the [workload shell](component.js) directly or through the mx RSS poller. Only the coordinator enables its engine's process-spawning option.
+
+The workload reads ordinary preloads from the pinned archive and receives the decompressed bytes for compressed preloads. GraalJS evaluates each source as a separate script with `load({name, script})` in the process’s main realm. V8 uses `Realm.eval(Realm.current(), source)` there. Top-level declarations persist across scripts and relative imports resolve from the release directory. The coordinator checks the exit status and the single result record before passing timings to JetStream for scoring and group aggregation.
+
+Results record `extra.jetstream3-isolation=process` with `--single-realm` and `extra.jetstream3-isolation=realm` by default. With `--tracker=rsspercentiles`, mx samples only the workload shell's process session, including startup, reading and parsing the source payload, and execution. For a group, mx pools raw RSS polls across the sequential component sessions before mx computes its standard percentiles and P99 `max-rss`. Longer components contribute more samples. `--tracker=none` also works. Request transfer and process launch occur outside the upstream iteration timers. This changes cold execution state relative to an in-process driver.
+
 ## Measure steady state and warmup
 
 ```bash
 mx --env ce-js-bench benchmark --tracker=rsspercentiles --results-file profile.json \
-    'jetstream3:*' -- "${native[@]}" -- --profile --min-iterations-file benchmarks/jetstream3/ci-min-iterations.json
+    'jetstream3:*' -- "${native[@]}" -- --single-realm --profile --min-iterations-file benchmarks/jetstream3/ci-min-iterations.json
 ```
 
 The profile records each repeatable component's timed invocations as mx `warmup` points in milliseconds, starting at iteration zero. Grouped workloads have a separate `metric.object` for each component. Single-shot `typescript-lib` and phase-based `WSL` report their upstream phase times. The profile reports the mean of the final iteration times for each repeatable component in each fork as `time`, which reflects peak performance assuming all those iterations occur after warmup.
@@ -27,7 +46,7 @@ The `--profile` option defaults to a floor of 120 iterations and preserves large
 
 ```bash
 mx --env ce-js-bench benchmark --default-fork-count 3 --results-file longer.json \
-    jetstream3:8bitbench-wasm -- "${native[@]}" -- --profile --min-iterations 240
+    jetstream3:8bitbench-wasm -- "${native[@]}" -- --single-realm --profile --min-iterations 240
 ```
 
 The optimized CI profile uses the same [iteration floors](ci-min-iterations.json) on both engines. The file sets a default with `*` and overrides it by workload name. The CI profile collects 15 iterations of `jsdom-d3-startup`, as on upstream. The workload changes its bundle every two iterations to defeat code caching. Native CE, native EE and V8 traces support 110 total iterations for Kotlin Compose and Transformers.js BERT and 340 for TSF. The final 20 iterations form the scoring window for each.
@@ -41,7 +60,7 @@ The CE and EE interpreter jobs run each shell workload in a fresh native process
 ```bash
 mx --env ce-js-bench benchmark --default-fork-count 1 --tracker=rsspercentiles --results-file interpreter.json \
     'jetstream3:*' -- --js=graal-js --js-config=interpreter --jvm=js-standalone --jvm-config=native \
-    -- --iteration-count 2 --worst-case-count 1
+    -- --single-realm --iteration-count 2 --worst-case-count 1
 ```
 
 - **First-iteration latency** (`metric.name=latency`, `metric.object=First`) uses JetStream’s timer around the first `runIteration(0)`, including initialization performed inside that call. Sunspider reports the sum of its components’ first iterations. WSL reports its `Stdlib` and `MainRun` phases. [Synchronous timer](https://github.com/WebKit/JetStream/blob/06785cf861ac44855f168cbbe829278c2802e6de/JetStreamDriver.js#L946-L969) · [Asynchronous timer](https://github.com/WebKit/JetStream/blob/06785cf861ac44855f168cbbe829278c2802e6de/JetStreamDriver.js#L1590-L1618)
@@ -66,9 +85,9 @@ The separate GraalWasm `wasm-memory:go-hello` benchmark measures retained heap a
 
 ## CI jobs and results
 
-CE and EE each run two weekly Linux amd64 jobs. The optimized job runs the steady-state profile on the native standalone and then on V8 on the same machine. The interpreter job runs the 1+1 schedule on the native standalone. Each invocation starts one fresh process per workload and engine. [GraalJS CI](../../ci.jsonnet)
+CE and EE each run two weekly Linux amd64 jobs. The optimized job runs the steady-state profile on the native standalone and then on V8 on the same machine. The interpreter job runs the 1+1 schedule on the native standalone. Both weekly jobs use `--single-realm`. Each workload component runs in a fresh shell process, including the V8 components in the optimized job. [GraalJS CI](../../ci.jsonnet)
 
-Each edition also provides an on-demand `jetstream3-upstream` job for reporting official scores. It runs the upstream schedule on the compilation-enabled native standalone and V8 on the same benchmark machine, using the authors' iteration counts without profile hooks or iteration overrides. It publishes official scores, named phase times and sampled process memory. These jobs have `ondemand` and `bench` targets and do not run weekly.
+Each edition also provides an on-demand `jetstream3-upstream` job for reporting official scores. It runs the upstream schedule with realm isolation on the compilation-enabled native standalone and V8 on the same benchmark machine, using the authors' iteration counts without profile hooks or iteration overrides. It publishes official scores, named phase times and sampled process memory. These jobs have `ondemand` and `bench` targets and do not run weekly.
 
 All results use `bench-suite=jetstream3`. The `extra.jetstream3-mode` field distinguishes measurement schedules; `guest-vm-config` independently distinguishes optimizing and interpreter execution. The requested options are recorded in `config.run-flags`.
 
@@ -81,7 +100,7 @@ The on-demand upstream jobs and the first local command above record `extra.jets
 
 For JetStream's first iteration, select `metric.name=latency` and `metric.object=First`. Weekly CI reports mx's P99 `max-rss` in MB. To reproduce the weekly results file, add `--include-metrics=latency,time,max-rss` immediately after `benchmark` in the local commands. Omit the filter to include the individual profile iterations and the full RSS percentiles when diagnosing a change.
 
-## Run the upstream CLI directly
+## Run the patched CLI directly
 
 Starting in `graal-js`, with `JS_NATIVE_STANDALONE_HOME` set to a native standalone with Wasm, run the following commands.
 
@@ -92,10 +111,11 @@ cd "$(mktemp -d)"
 curl -fL "https://github.com/WebKit/JetStream/archive/$revision.tar.gz" -o jetstream.tar.gz
 tar -xzf jetstream.tar.gz
 cd "JetStream-$revision"
-"$JS_NATIVE_STANDALONE_HOME/bin/js" --experimental-options --js.testV8-mode --js.webassembly --js.v8-realm-builtin \
-    -f "$scripts/shell.js" -f cli.js -- --test=8bitbench-wasm --dump-json-results
+patch -p1 < "$scripts/jetstream-3.0.patch"
+"$JS_NATIVE_STANDALONE_HOME/bin/js" --experimental-options --js.testV8-mode --js.webassembly \
+    -f cli.js -- --test=8bitbench-wasm --dump-json-results
 ```
 
 For direct GraalJS runs add `--wasm.LegacyExceptions` for Dart Flute TodoMVC, Kotlin Compose and both .NET workloads. Add `--wasm.Threads --wasm.UseUnsafeMemory` for Transformers.js BERT. mx applies these flags automatically. To run the shell set together, enable all three flags and omit `--test`.
 
-GraalJS enables its d8-compatible `Realm` API so the upstream harness creates and loads workload realms through the same shell path on both engines. The internal `js.testV8-mode` option exposes `setTimeout` in each realm.
+In this example the patched driver creates a fresh GraalJS realm for each component with `loadWithNewGlobal` and evaluates the workload with that realm’s `load` function. The internal `js.testV8-mode` option exposes `setTimeout` in each realm.

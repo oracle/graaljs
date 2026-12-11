@@ -27,10 +27,14 @@
 # ----------------------------------------------------------------------------------------------------
 import argparse
 import functools
+import hashlib
 import json
 import math
 import os
 import re
+import shutil
+import tempfile
+from pathlib import Path
 
 import mx, mx_benchmark, mx_graal_js, mx_polybench, mx_sdk_vm
 from mx_benchmark import GuestVm
@@ -38,6 +42,7 @@ from mx_benchmark import JMHDistBenchmarkSuite
 from mx_benchmark import add_bm_suite
 from mx_sdk_benchmark import GraalVm
 from mx_sdk_vm_ng import is_enterprise
+from mx_util import FunctionHookAdapter
 
 from os.path import join
 
@@ -308,13 +313,35 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
         return mx_benchmark.js_vm_registry
 
     def workingDirectory(self, benchmarks, bmSuiteArgs):
-        archive = mx.library('JETSTREAM_3_0').get_path(resolve=True)
-        # GitHub source archives have one top-level directory named after the revision.
-        root, = os.listdir(archive)
-        return join(archive, root)
+        return self._prepared_release()
+
+    @staticmethod
+    @functools.lru_cache(maxsize=1)
+    def _prepared_release():
+        release = mx.library('JETSTREAM_3_0')
+        root, = Path(release.get_path(resolve=True)).iterdir()
+        patch = Path(_suite.dir) / 'benchmarks/jetstream3/jetstream-3.0.patch'
+        # The overlay contains symlinks, so distinct archive cache locations
+        # need distinct entries even when their contents have the same digest.
+        digest = hashlib.sha256(os.fsencode(root.resolve()) + b'\0' + patch.read_bytes()).hexdigest()
+        destination = Path(_suite.get_output_root()) / 'jetstream3' / release.digest.value / digest
+        if not destination.is_dir():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with mx.SafeDirectoryUpdater(str(destination), create=True) as updater:
+                # Copy patched files into the overlay. All other content, including
+                # large workloads and model weights, comes from the verified archive.
+                for entry in root.iterdir():
+                    dest = Path(updater.directory) / entry.name
+                    if entry.name in ('cli.js', 'JetStreamDriver.js'):
+                        shutil.copyfile(entry, dest)
+                    else:
+                        dest.symlink_to(entry, target_is_directory=entry.is_dir())
+                mx.run(['patch', '-p1', '--batch', '--fuzz=0', '-i', str(patch)], cwd=updater.directory)
+        return str(destination)
 
     def _options(self, bmSuiteArgs):
         parser = argparse.ArgumentParser(prog=self.name())
+        parser.add_argument('--single-realm', action='store_true', help='Run each workload component in a separate GraalJS or V8 process')
         parser.add_argument('--profile', action='store_true', help='Collect iteration samples and a trailing mean')
         parser.add_argument('--iteration-count', type=int, help='Upstream total iteration count, including First')
         parser.add_argument('--worst-case-count', type=int, help='Upstream number of samples used for Worst')
@@ -359,7 +386,9 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
         if options.worst_case_count is not None:
             cli_args.append('--worst-case-count=' + str(options.worst_case_count))
         if options.profile:
-            cli_args.append('--custom-post-iteration-code=(results.timeline ??= []).push([start, end]);')
+            cli_args.append('--record-iteration-timings')
+        if options.floors:
+            cli_args.append('--min-iterations=' + json.dumps(options.floors))
         return self._cli_command(bmSuiteArgs, cli_args, options, benchmarks)
 
     def _is_v8(self, bmSuiteArgs):
@@ -377,20 +406,54 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
             if not benchmarks or 'transformersjs-bert-wasm' in benchmarks:
                 flags += ['--wasm.Threads', '--wasm.UseUnsafeMemory']
             args = flags + args
-            args += ['--experimental-options', '--js.webassembly', '--js.v8-realm-builtin']
+            args += ['--experimental-options', '--js.webassembly']
         return args
 
     def _cli_command(self, bmSuiteArgs, cli_args, options, benchmarks=None):
-        scripts = join(_suite.dir, 'benchmarks', 'jetstream3')
-        common = join(scripts, 'shell.js')
         args = self._vm_args(benchmarks, bmSuiteArgs, options)
-        if options.profile:
-            args += ['-e', 'var jetStreamProfile = true']
-        if options.floors:
-            args += ['-e', 'var jetStreamIterationFloors = ' + json.dumps(options.floors)]
-        if self._is_v8(bmSuiteArgs):
-            return args + [common, 'cli.js', '--'] + cli_args
-        return args + ['-f', common, '-f', 'cli.js', '--'] + cli_args
+        if not self._is_v8(bmSuiteArgs):
+            args = args + ['-f']
+        return args + ['cli.js', '--'] + cli_args
+
+    def _vmRun(self, vm, workdir, command, benchmarks, bmSuiteArgs):
+        if not self._options(bmSuiteArgs).single_realm:
+            return super()._vmRun(vm, workdir, command, benchmarks, bmSuiteArgs)
+        if self._tracker and not isinstance(self._tracker, mx_benchmark.RssPercentilesTracker):
+            mx.abort('Process execution currently supports --tracker=rsspercentiles or --tracker=none')
+        component = Path(_suite.dir) / 'benchmarks/jetstream3/component.js'
+        is_v8 = self._is_v8(bmSuiteArgs)
+        # GraalJS delegates the command to its host launcher. d8 launches directly.
+        launcher = vm.host_vm() if isinstance(vm, GuestVm) else vm
+        tracker_hooks = vm.command_mapper_hooks
+        launcher_hooks = launcher.command_mapper_hooks
+
+        with tempfile.TemporaryDirectory(prefix='jetstream3-') as directory:
+            def launch(coordinator, suite):
+                cli = coordinator.index('--') - 1
+                assert coordinator[cli] == 'cli.js'
+                child = coordinator[:cli] + [str(component), '--']
+                child = mx.apply_command_mapper_hooks(child, tracker_hooks)
+                if self._tracker and self._tracker.most_recent_text_output:
+                    # Give each component its own poller output file, including for grouped workloads.
+                    child[child.index(self._tracker.most_recent_text_output)] = None
+                start = cli if is_v8 else cli - 1
+                flag = '--enable-os-system' if is_v8 else '--js.scripting'
+                return coordinator[:start] + [flag] + coordinator[start:] + [
+                    '--workload-launcher-dir=' + directory, '--child-command=' + json.dumps(child)]
+
+            launcher.command_mapper_hooks = [('jetstream3-process', FunctionHookAdapter(launch), self)]
+            try:
+                result = super()._vmRun(vm, workdir, command, benchmarks, bmSuiteArgs)
+                if self._tracker and self._tracker.most_recent_text_output:
+                    with open(self._tracker.most_recent_text_output, 'wb') as pooled:
+                        for samples in Path(directory).glob('component-*.out'):
+                            with samples.open('rb') as source:
+                                shutil.copyfileobj(source, pooled)
+                            # ps_poller writes its FAILED marker without a trailing newline.
+                            pooled.write(b'\n')
+                return result
+            finally:
+                launcher.command_mapper_hooks = launcher_hooks
 
     def runAndReturnStdOut(self, benchmarks, bmSuiteArgs):
         options = self._options(bmSuiteArgs)
@@ -400,6 +463,7 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
         flags = vm.config_vm_args() + flags
         dims['config.vm-flags'] = ' '.join(flags)
         dims['extra.jetstream3-mode'] = options.mode
+        dims['extra.jetstream3-isolation'] = 'process' if options.single_realm else 'realm'
         return code, output, dims
 
     def benchmarkList(self, bmSuiteArgs):

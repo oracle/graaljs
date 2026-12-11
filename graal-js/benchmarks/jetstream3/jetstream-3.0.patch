@@ -1,0 +1,212 @@
+# Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+
+--- a/cli.js
++++ b/cli.js
+@@ -24,6 +24,8 @@
+  */
+
+ load("./utils/shell-config.js");
++if (typeof Graal !== "undefined")
++    globalThis.readFile ??= read;
+
+ const CLI_PARAMS = {
+   __proto__: null,
+@@ -44,6 +46,10 @@
+     help: "Print the selected test list instead of running.",
+     param: "dumpTestList",
+   },
++  "workload-launcher-dir": { help: "Private directory for workload requests and per-component output files.", param: "workloadLauncherDir" },
++  "child-command": { help: "Workload argv as JSON. A null argument denotes a fresh per-component output file.", param: "childCommand" },
++  "record-iteration-timings": { help: "Report per-component iteration timelines.", param: "recordIterationTimings" },
++  "min-iterations": { help: "Minimum iterations (integer or JSON map by workload).", param: "minIterations" },
+   ramification: {
+     help: "Enable ramification support. See RAMification.py for more details.",
+     param: "RAMification",
+@@ -121,8 +127,17 @@
+     cliParams.set("test", tests.join(","));
+ }
+
+-if (cliParams.size) 
+-    globalThis.JetStreamParamsSource = cliParams;
++const sourceParams = new Map(cliParams);
++for (const key of ["workloadLauncherDir", "childCommand", "recordIterationTimings", "minIterations"])
++    sourceParams.delete(key);
++if (cliParams.get("recordIterationTimings") === "true") {
++    const hook = sourceParams.get("customPostIterationCode") || "";
++    const record = "(results.timeline ??= []).push([start, end]);";
++    // End a trailing // comment before separating the hook from the parenthesized recorder.
++    sourceParams.set("customPostIterationCode", hook ? hook + "\n;" + record : record);
++}
++if (sourceParams.size)
++    globalThis.JetStreamParamsSource = sourceParams;
+
+ load("./utils/params.js");
+
+@@ -131,15 +146,108 @@
+     try {
+         await JetStream.initialize();
+         await JetStream.start();
++        if (cliParams.get("recordIterationTimings") === "true") {
++            const series = {};
++            for (const parent of JetStream.benchmarks) {
++                const components = series[parent.name] = {};
++                for (const bench of parent.benchmarks || [parent]) {
++                    if (bench instanceof DefaultBenchmark && bench.iterations > 1)
++                        components[bench.name] = Array.from(bench.timeline, ([start, end]) => [start, end - start]);
++                }
++            }
++            print("JetStreamSamples " + JSON.stringify(series));
++        }
+     } catch (e) {
+         console.error("JetStream3 failed: " + e);
+         console.error(e.stack);
++        if (cliParams.has("workloadLauncherDir"))
++            quit(1);
+         throw e;
+     }
+ }
+
+ load("./JetStreamDriver.js");
+
++if (cliParams.has("workloadLauncherDir") !== cliParams.has("childCommand"))
++    throw new Error("--workload-launcher-dir and --child-command must be supplied together");
++if (cliParams.has("childCommand")) {
++    const directory = cliParams.get("workloadLauncherDir");
++    const command = JSON.parse(cliParams.get("childCommand"));
++    if (!Array.isArray(command) || typeof command[0] !== "string" ||
++        !command.every(arg => arg === null || typeof arg === "string"))
++        throw new Error("--child-command expects a JSON array of arguments");
++    // Let $EXEC inherit the release working directory even if mx inherited a stale PWD.
++    if (typeof $EXEC === "function")
++        delete $ENV.PWD;
++    let componentIndex = 0;
++    function runChild(payload) {
++        const outputFile = directory + "/component-" + componentIndex++ + ".out";
++        const argv = command.map(arg => arg ?? outputFile);
++        if (typeof $EXEC === "function") {
++            // Nashorn command strings accept double-quoted arguments and backslash escapes.
++            const quoted = argv.map(arg => '"' + arg.replaceAll("\\", "\\\\").replaceAll('"', '\\"')
++                .replaceAll("\n", "\\n").replaceAll("\r", "\\r") + '"');
++            const output = $EXEC(quoted.join(" "), payload);
++            if ($ERR)
++                print($ERR);
++            if ($EXIT !== 0)
++                throw new Error(`Workload exited ${$EXIT}: ${output}`);
++            return output;
++        }
++        // d8 accepts an argument vector, but cannot write to the child's stdin.
++        const request = directory + "/request.json";
++        writeFile(request, payload);
++        try {
++            return os.system(argv[0], [...argv.slice(1), request]);
++        } catch (error) {
++            // d8 may append non-text bytes to the exit-status diagnostic.
++            const status = /^Child exited with status \d+/.exec(error.message);
++            throw new Error(status ? status[0] : `Could not run workload command ${argv[0]}`);
++        }
++    }
++
++    ShellScripts.runInProcess = function(scripts, name) {
++        const resources = Object.entries(scripts.prefetchedResources).map(([path, bytes]) =>
++            [path, isCompressed(path) ? Array.from(bytes) : null]);
++        const output = runChild(JSON.stringify({scripts: scripts.scripts,
++            prefetch: JetStreamParams.prefetchResources, resources}));
++        const lines = output.trimEnd().split("\n");
++        const prefix = "JetStreamComponentResult ";
++        const replies = [];
++        for (const line of lines) {
++            if (line.startsWith(prefix))
++                replies.push(JSON.parse(line.slice(prefix.length)));
++            else if (line)
++                print(line);
++        }
++        if (replies.length !== 1)
++            throw new Error(`${name}: workload returned ${replies.length} result records`);
++        const [reply] = replies;
++        if (reply?.ok !== true)
++            throw new Error(`${name}: ${reply?.stack || reply?.error || "malformed workload reply"}`);
++        if (!Array.isArray(reply.results) || !reply.results.length || !reply.results.every(t => Number.isFinite(t) && t >= 0))
++            throw new Error(`${name}: expected a nonempty array of finite workload timings`);
++        if (reply.timeline)
++            reply.results.timeline = reply.timeline;
++        currentResolve(reply.results);
++    };
++}
++
++if (cliParams.has("minIterations")) {
++    const floors = JSON.parse(cliParams.get("minIterations"));
++    if (typeof floors !== "number" && (!floors || typeof floors !== "object" || Array.isArray(floors)))
++        throw new Error("--min-iterations expects an integer or a map of workload names to integers");
++    for (const parent of JetStream.benchmarks) {
++        const floor = typeof floors === "number" ? floors : floors[parent.name] ?? floors["*"] ?? 1;
++        if (!Number.isSafeInteger(floor) || floor < 1)
++            throw new Error(`Invalid iteration floor for ${parent.name}: ${floor}`);
++        for (const bench of parent.benchmarks || [parent]) {
++            if (bench instanceof DefaultBenchmark && bench.iterations > 1)
++                bench.iterations = Math.max(bench.iterations, floor);
++        }
++    }
++}
++
+ function help(message=undefined) {
+     if (message)
+         console.log(message);
+--- a/JetStreamDriver.js
++++ b/JetStreamDriver.js
+@@ -764,7 +764,9 @@
+         this.prefetchedResources = Object.create(null);;
+     }
+
+-    run() {
++    run(name) {
++        if (ShellScripts.runInProcess)
++            return ShellScripts.runInProcess(this, name);
+         let globalObject;
+         let realm;
+         if (isD8) {
+@@ -774,6 +776,11 @@
+                 return Realm.eval(realm, s);
+             };
+             globalObject.readFile = read;
++        } else if (typeof Graal !== "undefined") {
++            globalObject = loadWithNewGlobal({name: "jetstream-global.js", script: "globalThis"});
++            const loadScript = globalObject.load;
++            globalObject.loadString = source => loadScript({name: "jetstream-component.js", script: source});
++            globalObject.readFile = globalObject.read;
+         } else if (isSpiderMonkey) {
+             globalObject = newGlobal();
+             globalObject.loadString = globalObject.evaluate;
+@@ -1120,7 +1127,7 @@
+         let magicFrame;
+         try {
+             this._state = BenchmarkState.RUNNING;
+-            magicFrame = scripts.run();
++            magicFrame = scripts.run(this.name);
+         } catch(e) {
+             this._state = BenchmarkState.ERROR;
+             console.log("Error in runCode: ", e);
+@@ -1140,12 +1147,14 @@
+             this.peakFootprint = memoryFootprint.peak;
+         }
+
++        if (results.timeline)
++            this.timeline = results.timeline;
+         this.processResults(results);
+         this._state = BenchmarkState.DONE;
+
+         if (isInBrowser)
+             magicFrame.contentDocument.close();
+-        else if (isD8)
++        else if (isD8 && magicFrame !== undefined)
+             Realm.dispose(magicFrame);
+     }
+
+@@ -1494,7 +1503,7 @@
+         this.firstIterationScore = toScore(results[0]);
+
+         results = results.slice(1);
+-        results.sort((a, b) => a < b ? 1 : -1);
++        results.sort((a, b) => b - a);
+         for (let i = 0; i + 1 < results.length; ++i)
+             console.assert(results[i] >= results[i + 1]);
+
