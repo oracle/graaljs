@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,7 @@ import static com.oracle.truffle.js.lang.JavaScriptLanguage.ID;
 import static com.oracle.truffle.js.test.JSTest.assertThrows;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.ByteBuffer;
@@ -230,6 +231,47 @@ public class InteropByteBufferTest {
             assertThrows(() -> buffer.readBuffer(-1, new byte[4], 0, 0), IndexOutOfBoundsException.class);
             assertThrows(() -> buffer.readBuffer(0, new byte[24], 0, 25), IndexOutOfBoundsException.class);
             assertThrows(() -> buffer.readBuffer(1, new byte[25], 0, 25), IndexOutOfBoundsException.class);
+        }
+    }
+
+    @Test
+    public void testImmutableArrayBufferInteropDirect() {
+        testImmutableArrayBufferInterop(true);
+    }
+
+    @Test
+    public void testImmutableArrayBufferInteropHeap() {
+        testImmutableArrayBufferInterop(false);
+    }
+
+    private static void testImmutableArrayBufferInterop(boolean direct) {
+        HostAccess hostAccess = HostAccess.newBuilder().allowBufferAccess(true).build();
+        try (Context context = JSTest.newContextBuilder().allowHostAccess(hostAccess).option(JSContextOptions.ECMASCRIPT_VERSION_NAME, "staging").option(JSContextOptions.DIRECT_BYTE_BUFFER_NAME,
+                        Boolean.toString(direct)).build()) {
+            context.getBindings(ID).putMember("hostBuffer", ByteBuffer.wrap(new byte[]{0, 65, 0, 0, 0, 0, 0, 0, 0}));
+            Value buffers = context.eval(ID, """
+                            const source = new Uint8Array([65, 0, 0, 0, 0, 0, 0, 0]).buffer;
+                            [source.sliceToImmutable(), source.transferToImmutable(), new ArrayBuffer(hostBuffer).sliceToImmutable(1, 9)];
+                            """);
+            Value readViaDataView = context.eval(ID, "buffer => new DataView(buffer).getUint8(0)");
+            for (int i = 0; i < buffers.getArraySize(); i++) {
+                Value buffer = buffers.getArrayElement(i);
+                assertTrue(buffer.hasBufferElements());
+                assertFalse(buffer.isBufferWritable());
+                assertEquals(8, buffer.getBufferSize());
+                assertEquals(65, buffer.readBufferByte(0));
+
+                ByteOrder order = ByteOrder.LITTLE_ENDIAN;
+                assertThrows(() -> buffer.writeBufferByte(0, (byte) 66), UnsupportedOperationException.class);
+                assertThrows(() -> buffer.writeBufferShort(order, 0, (short) 66), UnsupportedOperationException.class);
+                assertThrows(() -> buffer.writeBufferInt(order, 0, 66), UnsupportedOperationException.class);
+                assertThrows(() -> buffer.writeBufferLong(order, 0, 66), UnsupportedOperationException.class);
+                assertThrows(() -> buffer.writeBufferFloat(order, 0, 66), UnsupportedOperationException.class);
+                assertThrows(() -> buffer.writeBufferDouble(order, 0, 66), UnsupportedOperationException.class);
+
+                assertEquals(65, buffer.readBufferLong(order, 0));
+                assertEquals(65, readViaDataView.execute(buffer).asInt());
+            }
         }
     }
 
