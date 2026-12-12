@@ -48,14 +48,17 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.Reader;
+import java.io.StreamTokenizer;
+import java.io.StringReader;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.StringTokenizer;
+import java.util.List;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -472,18 +475,12 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             JSRealm realm = getRealm();
             TruffleLanguage.Env env = realm.getEnv();
             JSDynamicObject globalObj = realm.getGlobalObject();
-            StringTokenizer tok = new StringTokenizer(cmd);
-            String[] cmds = new String[tok.countTokens()];
-            for (int i = 0; tok.hasMoreTokens(); i++) {
-                cmds[i] = tok.nextToken();
-            }
-
             int exitCode = 0;
             String outStr = "";
             String errStr = "";
             Process process = null;
             try {
-                TruffleProcessBuilder builder = env.newProcessBuilder(cmds);
+                TruffleProcessBuilder builder = env.newProcessBuilder(tokenizeCommand(cmd));
 
                 Object envObj = JSObject.get(globalObj, Strings.DOLLAR_ENV);
                 if (JSGuards.isJSObject(envObj)) {
@@ -535,6 +532,20 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             JSObject.set(globalObj, Strings.$_EXIT, exitCode);
 
             return outStrTS;
+        }
+
+        private static String[] tokenizeCommand(String command) throws IOException {
+            StreamTokenizer tokens = new StreamTokenizer(new StringReader(command));
+            tokens.resetSyntax();
+            tokens.wordChars(0, 255);
+            tokens.whitespaceChars(0, ' ');
+            tokens.quoteChar('"');
+            tokens.quoteChar('\'');
+            List<String> arguments = new ArrayList<>();
+            while (tokens.nextToken() != StreamTokenizer.TT_EOF) {
+                arguments.add(tokens.sval);
+            }
+            return arguments.toArray(String[]::new);
         }
     }
 
