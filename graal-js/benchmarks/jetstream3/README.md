@@ -40,7 +40,7 @@ mx --env ce-js-bench benchmark --tracker=rsspercentiles --results-file profile.j
     'jetstream3:*' -- "${native[@]}" -- --single-realm --profile --min-iterations-file benchmarks/jetstream3/ci-min-iterations.json
 ```
 
-The profile records each repeatable component's timed invocations as mx `warmup` points in milliseconds, starting at iteration zero. Grouped workloads have a separate `metric.object` for each component. Single-shot `typescript-lib` and phase-based `WSL` report their upstream phase times. The profile reports the mean of the final iteration times for each repeatable component in each fork as `time`, which reflects peak performance assuming all those iterations occur after warmup.
+The profile records each repeatable component's timed invocations as mx `warmup` points in milliseconds, starting at iteration zero. It reports the arithmetic mean of all iterations after that component's warmup cutoff as `time` for each fork. The `metric.average-over` field records how many iterations contributed. Grouped workloads have a separate `metric.object` for each component. Single-shot `typescript-lib` and phase-based `WSL` report their upstream phase times.
 
 The `--profile` option defaults to a floor of 120 iterations and preserves larger upstream counts. Use `--min-iterations` to select a different floor, or `--min-iterations-file` for workload-specific overrides. For a longer trace, pass a higher floor after the second `--`.
 
@@ -49,9 +49,30 @@ mx --env ce-js-bench benchmark --default-fork-count 3 --results-file longer.json
     jetstream3:8bitbench-wasm -- "${native[@]}" -- --single-realm --profile --min-iterations 240
 ```
 
-The optimized CI profile uses the same [iteration floors](ci-min-iterations.json) on both engines. The file sets a default with `*` and overrides it by workload name. The CI profile collects 15 iterations of `jsdom-d3-startup`, as on upstream. The workload changes its bundle every two iterations to defeat code caching. Native CE, native EE and V8 traces support 110 total iterations for Kotlin Compose and Transformers.js BERT and 340 for TSF. The final 20 iterations form the scoring window for each.
+The optimized CI profile uses the same [iteration schedule](ci-min-iterations.json) on GraalJS and V8. `warmup` is the number of initial iterations to skip. `measured` is the minimum number to average. Each repeatable component runs the larger of its upstream iteration count and `warmup + measured`. Any extra upstream iterations contribute to the mean. For example, a 100 + 20 schedule on a component with 150 upstream iterations averages iterations 101–150.
 
-Interpret the trailing mean with care for `Dart-flute-todomvc-wasm` and `dotnet-interp-wasm`. Native CI traces showed late speedups for Dart and recurring long iterations for .NET. Both use the default 120-iteration floor.
+A workload can override either field or both. Omitted fields inherit from `*`, which sets 100 warmup and at least 20 measured iterations in CI. Without an explicit split, mx derives the minimum measured count from its standard averaging window for the requested total and uses the remaining iterations as warmup.
+
+These workloads use wider windows because recurring slow iterations make their peak means sensitive to where the window ends. GraalJS and V8 use the same counts.
+
+| Workload | Warmup iterations | Iterations averaged for peak `time` |
+| --- | ---: | --- |
+| `multi-inspector-code-load` | 100 | 101–180 (80 iterations) |
+| `splay` | 100 | 101–180 (80 iterations) |
+| `babylonjs-startup-es6` | 60 | 61–120 (60 iterations) |
+| `proxy-vue` | 2,000 | 2,001–2,260 (260 iterations) |
+
+In both optimized weekly V8 runs, `proxy-vue` had a long iteration about every 260 iterations. The wider window covers a full observed cycle.
+
+Babylon.js startup keeps its 120-iteration budget. Its typical iteration time had settled by the start of the scoring window in the calibration traces. Occasional long iterations still count in full toward the mean.
+
+`proxy-mobx` uses 5,500 warmup iterations and averages iterations 5,501–5,520. In three 8,000-iteration CI forks per edition, this window was within 2.3% of the mean for the final 2,000 iterations on both CE and EE. Warmup took 27–29 seconds on native CE and 21 seconds on native EE.
+
+For `jsdom-d3-startup`, the CI profile collects 15 iterations, as on upstream, and scores the final six. The workload changes its bundle every two iterations to defeat code caching. Native CE, native EE and V8 traces support 110 total iterations for Kotlin Compose and Transformers.js BERT and 340 for TSF. The final 20 iterations form the scoring window for each.
+
+For `Air`, `Basic`, `Box2D`, `crypto`, `Dart-flute-todomvc-wasm` and `FlightPlanner`, the profile averages 20 iterations after a workload-specific warmup. In three longer CI forks on each of native CE and EE, all 36 scoring windows were within 2.3% of the mean over the final quarter of their respective traces. Dart uses 550 warmup iterations because all six traces showed a slowdown around iterations 401–440.
+
+`dotnet-interp-wasm` uses the default 120-iteration floor. Its post-warmup mean includes recurring long iterations.
 
 ## Measure interpreter execution
 
@@ -68,7 +89,7 @@ mx --env ce-js-bench benchmark --default-fork-count 1 --tracker=rsspercentiles -
 
 V8 comparisons run in the optimized jobs. The pinned d8 build hides `WebAssembly` under `--jitless`, so interpreter jobs cover CE and EE only, not V8.
 
-Iteration policy and profiling are independent of VM configuration. Supply `--iteration-count` and `--worst-case-count` together to override the upstream counts; the latter must be positive and smaller than the total count. Alternatively use `--min-iterations` and/or `--min-iterations-file` to preserve the upstream schedule as a floor. Exact counts and floors cannot be combined. Add `--profile` to either schedule to collect iteration samples and a trailing mean. Custom schedules do not publish an official JetStream score.
+Iteration policy and profiling are independent of VM configuration. Supply `--iteration-count` and `--worst-case-count` together to override the upstream counts; the latter must be positive and smaller than the total count. Alternatively use `--min-iterations` and/or `--min-iterations-file` to preserve the upstream schedule as a floor. Exact counts and floors cannot be combined. Add `--profile` to either schedule to collect iteration samples and their post-warmup mean. Custom schedules do not publish an official JetStream score.
 
 ## Measure process memory
 
@@ -93,7 +114,7 @@ All results use `bench-suite=jetstream3`. The `extra.jetstream3-mode` field dist
 
 | `extra.jetstream3-mode` | Published metrics |
 | --- | --- |
-| `profile` | Trailing mean per repeatable component (`time`), upstream phase times (`latency`), process `max-rss` |
+| `profile` | Post-warmup mean per repeatable component (`time`), upstream phase times (`latency`), process `max-rss` |
 | `custom` (CI interpreter: 1+1) | First, Average, Worst or workload phases (`latency`), process `max-rss` when sampled |
 
 The on-demand upstream jobs and the first local command above record `extra.jetstream3-mode=upstream` and publish the official workload score as `throughput`, alongside phase times and process memory. Weekly CI does not run this schedule.

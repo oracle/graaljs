@@ -226,10 +226,11 @@ class V8Vm(mx_benchmark.OutputCapturingVm):
 mx_benchmark.js_vm_registry.add_vm(V8Vm(), _suite, -10)
 
 
-class JetStream3ResultsRule(mx_benchmark.Rule, mx_benchmark.AveragingBenchmarkMixin):
-    def __init__(self, benchmarks, mode):
+class JetStream3ResultsRule(mx_benchmark.Rule):
+    def __init__(self, benchmarks, mode, schedules):
         self.benchmarks = benchmarks
         self.mode = mode
+        self.schedules = schedules
 
     @staticmethod
     def _point(name, metric, value, obj=None, iteration=0):
@@ -279,24 +280,27 @@ class JetStream3ResultsRule(mx_benchmark.Rule, mx_benchmark.AveragingBenchmarkMi
                     raise ValueError(f"No iteration times for {name}/{child}")
                 # Average each component independently because grouped workloads
                 # restart iteration numbering.
-                warmups = []
                 start = previous = samples[0][0]
                 for i, (timestamp, duration) in enumerate(samples):
                     if not math.isfinite(timestamp) or timestamp < previous:
                         raise ValueError(f"Invalid iteration timestamp for {name}/{child}")
                     point = self._point(name, "warmup", duration, child, i)
                     point["extra.iteration-start-ms"] = timestamp - start
-                    warmups.append(point)
+                    points.append(point)
                     previous = timestamp
-                self.addAverageAcrossLatestResults(warmups)
-                # The appended average copies the first sample; its start timestamp
-                # describes that sample, not the averaging window.
-                del warmups[-1]["extra.iteration-start-ms"]
-                points.extend(warmups)
+                warmup, minimum_measured = self.schedules.get(name, self.schedules['*'])
+                measured = samples[warmup:]
+                if len(measured) < minimum_measured:
+                    raise ValueError(f"Expected at least {minimum_measured} samples after {warmup} warmup iterations "
+                                     f"for {name}/{child}, got {len(measured)}")
+                average = sum(duration for _, duration in measured) / len(measured)
+                point = self._point(name, "time", average, child)
+                point["metric.average-over"] = len(measured)
+                points.append(point)
         return points
 
 
-class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
+class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite, mx_benchmark.AveragingBenchmarkMixin):
     def name(self):
         return 'jetstream3'
 
@@ -342,11 +346,11 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
     def _options(self, bmSuiteArgs):
         parser = argparse.ArgumentParser(prog=self.name())
         parser.add_argument('--single-realm', action='store_true', help='Run each workload component in a separate GraalJS or V8 process')
-        parser.add_argument('--profile', action='store_true', help='Collect iteration samples and a trailing mean')
+        parser.add_argument('--profile', action='store_true', help='Collect iteration samples and average all iterations after warmup')
         parser.add_argument('--iteration-count', type=int, help='Upstream total iteration count, including First')
         parser.add_argument('--worst-case-count', type=int, help='Upstream number of samples used for Worst')
         parser.add_argument('--min-iterations', type=int, help='Iteration floor; defaults to 120 with --profile')
-        parser.add_argument('--min-iterations-file', help='JSON map of workload names to iteration floors; * sets the default')
+        parser.add_argument('--min-iterations-file', help='JSON map of workload names to warmup cutoffs and minimum measured counts; * sets the defaults')
         options = parser.parse_args(self.runArgs(bmSuiteArgs))
         for name in ('iteration_count', 'worst_case_count', 'min_iterations'):
             value = getattr(options, name)
@@ -360,19 +364,36 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
             parser.error('--worst-case-count must be smaller than --iteration-count')
         if options.profile and options.iteration_count is None and options.min_iterations is None:
             options.min_iterations = 120
-        options.floors = {'*': options.min_iterations} if options.min_iterations is not None else {}
+        total = options.iteration_count or options.min_iterations or 120
+        default_measured = self.getExtraIterationCount(total)
+        default_warmup = total - default_measured
+        options.schedules = {}
+        if options.iteration_count is not None or options.min_iterations is not None:
+            options.schedules['*'] = (default_warmup, default_measured)
         if options.min_iterations_file:
             with open(options.min_iterations_file, encoding='utf-8') as stream:
                 counts = json.load(stream)
-            if isinstance(counts, dict):
-                counts.pop("_copyright", None)
-            if not isinstance(counts, dict) or any(not isinstance(key, str) or isinstance(n, bool) or not isinstance(n, int) or n < 1 for key, n in counts.items()):
-                mx.abort("Expected a JSON object containing workload names and positive iteration counts")
-            options.floors.update(counts)
+            if not isinstance(counts, dict):
+                mx.abort("Expected a JSON object mapping workload names to iteration counts")
+            counts.pop("_copyright", None)
+            for name, schedule in counts.items():
+                if not isinstance(schedule, dict) or schedule.keys() - {'warmup', 'measured'}:
+                    mx.abort(f"Expected an object with warmup and/or measured counts for {name}")
+                for field, value in schedule.items():
+                    if not isinstance(value, int) or isinstance(value, bool) or value < (1 if field == 'measured' else 0):
+                        mx.abort(f"Invalid {field} iteration count for {name}: {value}")
+
+            defaults = counts.get('*', {})
+            default_warmup = defaults.get('warmup', default_warmup)
+            default_measured = defaults.get('measured', default_measured)
+            for name, schedule in counts.items():
+                warmup = schedule.get('warmup', default_warmup)
+                measured = schedule.get('measured', default_measured)
+                options.schedules[name] = (warmup, measured)
         options.mode = 'upstream'
         if options.profile:
             options.mode = 'profile'
-        elif options.floors or options.iteration_count is not None:
+        elif options.schedules:
             options.mode = 'custom'
         return options
 
@@ -383,12 +404,12 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
             cli_args.append('--test=' + ','.join(benchmarks))
         if options.iteration_count is not None:
             cli_args.append('--iteration-count=' + str(options.iteration_count))
-        if options.worst_case_count is not None:
             cli_args.append('--worst-case-count=' + str(options.worst_case_count))
+        elif options.schedules:
+            floors = {name: warmup + measured for name, (warmup, measured) in options.schedules.items()}
+            cli_args.append('--min-iterations=' + json.dumps(floors))
         if options.profile:
             cli_args.append('--record-iteration-timings')
-        if options.floors:
-            cli_args.append('--min-iterations=' + json.dumps(options.floors))
         return self._cli_command(bmSuiteArgs, cli_args, options, benchmarks)
 
     def _is_v8(self, bmSuiteArgs):
@@ -469,7 +490,7 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
     def benchmarkList(self, bmSuiteArgs):
         options = self._options(bmSuiteArgs)
         workloads = self._workloads(tuple(bmSuiteArgs))
-        unknown = options.floors.keys() - {'*'} - set(workloads)
+        unknown = options.schedules.keys() - {'*'} - set(workloads)
         if unknown:
             mx.abort("Unknown JetStream workloads: " + ', '.join(sorted(unknown)))
         return workloads
@@ -490,7 +511,8 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite):
         return sorted(names)
 
     def rules(self, output, benchmarks, bmSuiteArgs):
-        return [JetStream3ResultsRule(benchmarks or self.benchmarkList(bmSuiteArgs), self._options(bmSuiteArgs).mode)]
+        options = self._options(bmSuiteArgs)
+        return [JetStream3ResultsRule(benchmarks or self.benchmarkList(bmSuiteArgs), options.mode, options.schedules)]
 
 add_bm_suite(JetStream3BenchmarkSuite())
 
