@@ -112,6 +112,12 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         return (maxByteLength == JSArrayBuffer.IMMUTABLE_BUFFER);
     }
 
+    protected final void ensureBufferWritable() throws UnsupportedMessageException {
+        if (isImmutable()) {
+            throw UnsupportedMessageException.create();
+        }
+    }
+
     public final Object getDetachKey() {
         return detachKey;
     }
@@ -264,11 +270,12 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
 
         @ExportMessage
         boolean isBufferWritable() {
-            return hasBufferElements();
+            return !isImmutable();
         }
 
         @ExportMessage
-        void writeBufferByte(long byteOffset, byte value) throws InvalidBufferOffsetException {
+        void writeBufferByte(long byteOffset, byte value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 byteArray[Math.toIntExact(byteOffset)] = value;
@@ -278,7 +285,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        void writeBufferShort(ByteOrder order, long byteOffset, short value) throws InvalidBufferOffsetException {
+        void writeBufferShort(ByteOrder order, long byteOffset, short value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteArrayAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putInt16(byteArray, Math.toIntExact(byteOffset), value);
@@ -288,7 +296,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        void writeBufferInt(ByteOrder order, long byteOffset, int value) throws InvalidBufferOffsetException {
+        void writeBufferInt(ByteOrder order, long byteOffset, int value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteArrayAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putInt32(byteArray, Math.toIntExact(byteOffset), value);
@@ -298,7 +307,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        void writeBufferLong(ByteOrder order, long byteOffset, long value) throws InvalidBufferOffsetException {
+        void writeBufferLong(ByteOrder order, long byteOffset, long value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteArrayAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putInt64(byteArray, Math.toIntExact(byteOffset), value);
@@ -308,7 +318,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        void writeBufferFloat(ByteOrder order, long byteOffset, float value) throws InvalidBufferOffsetException {
+        void writeBufferFloat(ByteOrder order, long byteOffset, float value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteArrayAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putFloat(byteArray, Math.toIntExact(byteOffset), value);
@@ -318,7 +329,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        void writeBufferDouble(ByteOrder order, long byteOffset, double value) throws InvalidBufferOffsetException {
+        void writeBufferDouble(ByteOrder order, long byteOffset, double value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteArrayAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putDouble(byteArray, Math.toIntExact(byteOffset), value);
@@ -448,11 +460,12 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
 
         @ExportMessage
         final boolean isBufferWritable() {
-            return hasBufferElements();
+            return !isImmutable();
         }
 
         @ExportMessage
-        final void writeBufferByte(long byteOffset, byte value) throws InvalidBufferOffsetException {
+        final void writeBufferByte(long byteOffset, byte value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 byteBuffer.put(Math.toIntExact(byteOffset), value);
@@ -462,7 +475,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        final void writeBufferShort(ByteOrder order, long byteOffset, short value) throws InvalidBufferOffsetException {
+        final void writeBufferShort(ByteOrder order, long byteOffset, short value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteBufferAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putInt16(byteBuffer, Math.toIntExact(byteOffset), value);
@@ -472,7 +486,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        final void writeBufferInt(ByteOrder order, long byteOffset, int value) throws InvalidBufferOffsetException {
+        final void writeBufferInt(ByteOrder order, long byteOffset, int value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteBufferAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putInt32(byteBuffer, Math.toIntExact(byteOffset), value);
@@ -482,7 +497,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        final void writeBufferLong(ByteOrder order, long byteOffset, long value) throws InvalidBufferOffsetException {
+        final void writeBufferLong(ByteOrder order, long byteOffset, long value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteBufferAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putInt64(byteBuffer, Math.toIntExact(byteOffset), value);
@@ -492,7 +508,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        final void writeBufferFloat(ByteOrder order, long byteOffset, float value) throws InvalidBufferOffsetException {
+        final void writeBufferFloat(ByteOrder order, long byteOffset, float value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteBufferAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putFloat(byteBuffer, Math.toIntExact(byteOffset), value);
@@ -502,7 +519,8 @@ public abstract sealed class JSArrayBufferObject extends JSNonProxyObject {
         }
 
         @ExportMessage
-        final void writeBufferDouble(ByteOrder order, long byteOffset, double value) throws InvalidBufferOffsetException {
+        final void writeBufferDouble(ByteOrder order, long byteOffset, double value) throws UnsupportedMessageException, InvalidBufferOffsetException {
+            ensureBufferWritable();
             try {
                 ensureNotDetached();
                 ByteBufferAccess.forOrder(order == ByteOrder.LITTLE_ENDIAN).putDouble(byteBuffer, Math.toIntExact(byteOffset), value);

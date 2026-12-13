@@ -458,11 +458,22 @@ public final class ArrayBufferPrototypeBuiltins extends JSBuiltinsContainer.Swit
             return resObj;
         }
 
-        private void copyInteropBufferElements(Object srcBuffer, Object dstBuffer, int srcBufferOffset, int len,
+        private void copyInteropBufferElements(JSArrayBufferObject.Interop srcBuffer, JSArrayBufferObject dstBuffer, int srcBufferOffset, int len,
                         InlinedBranchProfile errorBranch, InteropLibrary srcBufferLib, InteropLibrary dstBufferLib) {
             try {
-                for (int i = 0; i < len; i++) {
-                    dstBufferLib.writeBufferByte(dstBuffer, i, srcBufferLib.readBufferByte(srcBuffer, srcBufferOffset + i));
+                // writeBufferByte rejects immutable destinations, so initialize their fresh
+                // backing storage directly.
+                if (!toImmutable) {
+                    for (int i = 0; i < len; i++) {
+                        dstBufferLib.writeBufferByte(dstBuffer, i, srcBufferLib.readBufferByte(srcBuffer, srcBufferOffset + i));
+                    }
+                } else if (dstBuffer instanceof JSArrayBufferObject.Heap heapBuffer) {
+                    srcBufferLib.readBuffer(srcBuffer, srcBufferOffset, heapBuffer.getByteArray(), 0, len);
+                } else {
+                    ByteBuffer bytes = JSArrayBuffer.getDirectByteBuffer(dstBuffer);
+                    for (int i = 0; i < len; i++) {
+                        bytes.put(i, srcBufferLib.readBufferByte(srcBuffer, srcBufferOffset + i));
+                    }
                 }
             } catch (UnsupportedMessageException | InvalidBufferOffsetException e) {
                 errorBranch.enter(this);
