@@ -55,7 +55,7 @@ import com.oracle.truffle.api.nodes.LoopNode;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.array.ArrayBufferViewGetByteLengthNode;
-import com.oracle.truffle.js.nodes.cast.JSToIntegerAsIntNode;
+import com.oracle.truffle.js.nodes.cast.JSToIntegerAsLongNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.runtime.Boundaries;
 import com.oracle.truffle.js.runtime.Errors;
@@ -75,7 +75,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
 
     @Specialization(guards = "isJSDirectOrSharedArrayBuffer(target.getArrayBuffer())")
     final Object sliceDirect(JSTypedArrayObject target, Object start, Object end,
-                    @Cached @Shared JSToIntegerAsIntNode toIntNode,
+                    @Cached @Shared JSToIntegerAsLongNode toIntNode,
                     @Cached @Shared ArrayBufferViewGetByteLengthNode getLengthNode,
                     @Cached @Shared TruffleString.FromByteArrayNode fromByteArrayNode,
                     @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -89,7 +89,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
 
     @Specialization(guards = "isJSHeapArrayBuffer(target.getArrayBuffer())")
     final Object sliceHeap(JSTypedArrayObject target, Object start, Object end,
-                    @Cached @Shared JSToIntegerAsIntNode toIntNode,
+                    @Cached @Shared JSToIntegerAsLongNode toIntNode,
                     @Cached @Shared ArrayBufferViewGetByteLengthNode getLengthNode,
                     @Cached @Shared TruffleString.FromByteArrayNode fromByteArrayNode,
                     @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -103,7 +103,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
 
     @Specialization(guards = "isJSInteropArrayBuffer(target.getArrayBuffer())")
     final Object sliceInterop(JSTypedArrayObject target, Object start, Object end,
-                    @Cached @Shared JSToIntegerAsIntNode toIntNode,
+                    @Cached @Shared JSToIntegerAsLongNode toIntNode,
                     @Cached @Shared ArrayBufferViewGetByteLengthNode getLengthNode,
                     @Cached @Shared TruffleString.FromByteArrayNode fromByteArrayNode,
                     @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -127,7 +127,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
     }
 
     private Object slice(JSTypedArrayObject target, Object start, Object end, ByteBuffer rawBuffer,
-                    JSToIntegerAsIntNode toIntNode,
+                    JSToIntegerAsLongNode toIntNode,
                     ArrayBufferViewGetByteLengthNode getLengthNode,
                     TruffleString.FromByteArrayNode fromByteArrayNode,
                     TruffleString.SwitchEncodingNode switchEncodingNode,
@@ -140,29 +140,29 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         }
         int byteOffset = getOffset(target);
 
-        int actualStart;
+        long actualStart;
         if (start == Undefined.instance) {
             actualStart = 0;
         } else {
-            actualStart = toIntNode.executeInt(start);
+            actualStart = toIntNode.executeLong(start);
             if (actualStart < 0) {
                 errorBranch.enter(this);
                 throw indexOutOfRange();
             }
         }
-        int actualEnd;
+        long actualEnd;
         if (end == Undefined.instance) {
             actualEnd = bufferLength;
         } else {
-            actualEnd = toIntNode.executeInt(end);
+            actualEnd = toIntNode.executeLong(end);
             if (actualEnd < 0) {
                 errorBranch.enter(this);
                 throw indexOutOfRange();
             }
         }
 
-        if (actualEnd < actualStart) {
-            actualEnd = actualStart;
+        if (actualEnd <= actualStart) {
+            return Strings.EMPTY_STRING;
         }
 
         if (actualEnd > bufferLength) {
@@ -170,7 +170,9 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
             throw indexOutOfRange();
         }
 
-        int length = actualEnd - actualStart;
+        int sliceStart = (int) actualStart;
+        int sliceEnd = (int) actualEnd;
+        int length = sliceEnd - sliceStart;
         if (length > getContext().getStringLengthLimit()) {
             errorBranch.enter(this);
             throw stringTooLong();
@@ -178,9 +180,9 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
 
         byte[] data;
         if (interop == null || rawBuffer != null) {
-            data = copySliceToByteArray(rawBuffer, byteOffset, actualStart, actualEnd, length);
+            data = copySliceToByteArray(rawBuffer, byteOffset, sliceStart, sliceEnd, length);
         } else {
-            data = copyBufferSliceToByteArray(target.getArrayBuffer(), byteOffset, actualStart, length, interop, errorBranch);
+            data = copyBufferSliceToByteArray(target.getArrayBuffer(), byteOffset, sliceStart, length, interop, errorBranch);
         }
         LoopNode.reportLoopCount(this, length);
 

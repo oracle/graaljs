@@ -20,10 +20,18 @@ const { Buffer } = require('buffer');
 const { isIPv4 } = require('internal/net');
 const { ERR_PROXY_INVALID_CONFIG } = require('internal/errors').codes;
 let utcCache;
+let utcHeaderCache;
 
 function utcDate() {
   if (!utcCache) cache();
   return utcCache;
+}
+
+// The complete `Date: ...\r\n` header line, cached alongside utcDate() so
+// that the serializer does not re-concatenate it for every response.
+function utcDateHeader() {
+  utcHeaderCache ||= 'Date: ' + utcDate() + '\r\n';
+  return utcHeaderCache;
 }
 
 function cache() {
@@ -34,6 +42,7 @@ function cache() {
 
 function resetCache() {
   utcCache = undefined;
+  utcHeaderCache = undefined;
 }
 
 let traceEventId = 0;
@@ -106,6 +115,12 @@ function ipToInt(ip) {
  * @property {object} proxyConnectionOptions - Options for connecting to the proxy server.
  */
 
+// Everything from the start of a proxy URL, or from the end of its http(s)
+// scheme separator, up to the last '@'. It deliberately crosses '/', '\',
+// '?', '#' and line breaks, as an unencoded one of them in the credentials
+// is what keeps them out of the parsed userinfo in the first place.
+const kProxyUrlUserinfo = /^((?:https?:)?[/\\\s]*)[\s\S]*@/i;
+
 /**
  * Redacts the userinfo (username/password) from a proxy URL so that credentials
  * never surface in error messages, which can end up in logs and crash reports.
@@ -115,21 +130,24 @@ function ipToInt(ip) {
  * @returns {string} The proxy URL with any userinfo removed.
  */
 function redactProxyUrl(proxyUrl) {
-  const raw = `${proxyUrl}`;
+  let redacted = `${proxyUrl}`;
   try {
-    const parsedURL = new URL(raw);
+    const parsedURL = new URL(redacted);
     if (parsedURL.username || parsedURL.password) {
       parsedURL.username = '';
       parsedURL.password = '';
-      return parsedURL.href;
+      redacted = parsedURL.href;
     }
-    return raw;
   } catch {
-    // Unparseable: strip the userinfo textually. Greedy up to the last '@' in the
-    // authority so a password containing '@' is redacted whole rather than
-    // leaving a trailing fragment.
-    return raw.replace(/\/\/[^/]*@/, '//[redacted]@');
+    // Unparseable: only the textual redaction below applies.
   }
+  // Whatever is left before an '@' may still be the credentials, e.g. when
+  // the URL does not parse or when it parses without userinfo because of an
+  // unencoded delimiter. Strip it textually, up to the last '@'.
+  if (redacted.includes('@')) {
+    redacted = redacted.replace(kProxyUrlUserinfo, '$1[redacted]@');
+  }
+  return redacted;
 }
 
 class ProxyConfig {
@@ -142,13 +160,7 @@ class ProxyConfig {
     }
     const { hostname, port, protocol, username, password } = parsedURL;
 
-    if (username || password) {
-      parsedURL.username = '';
-      parsedURL.password = '';
-      this.href = parsedURL.href;
-    } else {
-      this.href = proxyUrl;
-    }
+    this.href = redactProxyUrl(proxyUrl);
     this.protocol = protocol;
 
     if (username || password) {
@@ -302,6 +314,7 @@ module.exports = {
   checkShouldUseProxy,
   parseProxyConfigFromEnv,
   utcDate,
+  utcDateHeader,
   traceBegin,
   traceEnd,
   getNextTraceEventId,

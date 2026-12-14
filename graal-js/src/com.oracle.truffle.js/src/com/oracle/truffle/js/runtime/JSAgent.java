@@ -148,6 +148,7 @@ public abstract class JSAgent {
     @TruffleBoundary
     public final void processAllPromises(boolean processWeakRefs) {
         AbstractTruffleException topLevelRejection = null;
+        Object previousEmbedderData = swapContinuationPreservedEmbedderData(Undefined.instance);
         try {
             interopBoundaryEnter();
             boolean checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
@@ -172,6 +173,7 @@ public abstract class JSAgent {
             waitAsyncJobsQueue.clear();
             throw t;
         } finally {
+            setContinuationPreservedEmbedderData(previousEmbedderData);
             interopBoundaryExit();
             if (processWeakRefs) {
                 clearKeptObjects();
@@ -359,6 +361,20 @@ public abstract class JSAgent {
     public AsyncContext asyncContextSwap(AsyncContext snapshot) {
         var previous = getAsyncContextMapping();
         setAsyncContextMapping(snapshot);
+        return previous;
+    }
+
+    public Object getContinuationPreservedEmbedderData() {
+        return Undefined.instance;
+    }
+
+    public void setContinuationPreservedEmbedderData(Object data) {
+        assert data == Undefined.instance;
+    }
+
+    public final Object swapContinuationPreservedEmbedderData(Object data) {
+        Object previous = getContinuationPreservedEmbedderData();
+        setContinuationPreservedEmbedderData(data);
         return previous;
     }
 

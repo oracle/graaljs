@@ -160,7 +160,8 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 if (!isCallableNode.executeBoolean(then)) {
                     return fulfillPromise(promise, resolution);
                 }
-                JobCallback thenJobCallback = getRealm().getAgent().hostMakeJobCallback(then);
+                JSAgent agent = getRealm().getAgent();
+                JobCallback thenJobCallback = new JobCallback(then, agent.getAsyncContextMapping(), agent.getContinuationPreservedEmbedderData());
                 JSFunctionObject job = promiseResolveThenableJob(promise, resolution, thenJobCallback);
                 context.enqueuePromiseJob(getRealm(), job);
                 return Undefined.instance;
@@ -241,7 +242,13 @@ public class CreateResolvingFunctionNode extends JavaScriptBaseNode {
                 JSPromiseObject promiseToResolve = (JSPromiseObject) getPromiseToResolveNode.getValue(functionObject);
                 Object thenable = getThenableNode.getValue(functionObject);
                 JobCallback then = (JobCallback) getThenNode.getValue(functionObject);
-                return promiseResolveThenable.execute(promiseToResolve, thenable, then);
+                JSAgent agent = getRealm().getAgent();
+                Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(then.hostDefined());
+                try {
+                    return promiseResolveThenable.execute(promiseToResolve, thenable, then);
+                } finally {
+                    agent.setContinuationPreservedEmbedderData(previousEmbedderData);
+                }
             }
         }
         return JSFunctionData.createCallOnly(context, new PromiseResolveThenableJob().getCallTarget(), 0, Strings.EMPTY_STRING);

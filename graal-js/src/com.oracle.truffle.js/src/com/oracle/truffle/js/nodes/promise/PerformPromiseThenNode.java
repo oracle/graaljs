@@ -99,8 +99,9 @@ public abstract class PerformPromiseThenNode extends JavaScriptBaseNode {
         JobCallback onRejectedHandler = isCallableRejectNode.executeBoolean(onRejected) ? agent.hostMakeJobCallback(onRejected) : null;
         assert resultCapability != null || (onFulfilledHandler != null && onRejectedHandler != null);
         AsyncContext asyncContextMapping = agent.getAsyncContextMapping();
-        PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping);
-        PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping);
+        Object embedderData = agent.getContinuationPreservedEmbedderData();
+        PromiseReactionRecord fulfillReaction = PromiseReactionRecord.create(resultCapability, onFulfilledHandler, true, asyncContextMapping, embedderData);
+        PromiseReactionRecord rejectReaction = PromiseReactionRecord.create(resultCapability, onRejectedHandler, false, asyncContextMapping, embedderData);
 
         int promiseState = JSPromise.getPromiseState(promise);
         if (pendingProf.profile(this, promiseState == JSPromise.PENDING)) {

@@ -206,7 +206,14 @@ public final class JSFinalizationRegistry extends JSNonProxy implements JSConstr
             do {
                 o = queue.poll();
             } while (o != null);
-            cleanupFinalizationRegistry(finalizationRegistry, Undefined.instance);
+            // Embedder data changes are visible to later callbacks in this cleanup.
+            JSAgent agent = JSRealm.get(null).getAgent();
+            Object previousEmbedderData = agent.swapContinuationPreservedEmbedderData(Undefined.instance);
+            try {
+                cleanupFinalizationRegistry(finalizationRegistry, Undefined.instance);
+            } finally {
+                agent.setContinuationPreservedEmbedderData(previousEmbedderData);
+            }
         }
     }
 

@@ -47,12 +47,14 @@ public final class PromiseReactionRecord {
     private final boolean fulfill;
     private final JobCallback handler;
     private final AsyncContext asyncContextMapping;
+    private final Object continuationPreservedEmbedderData;
 
-    private PromiseReactionRecord(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping) {
+    private PromiseReactionRecord(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
         this.capability = capability;
         this.handler = handler;
         this.fulfill = fulfill;
         this.asyncContextMapping = asyncContextMapping;
+        this.continuationPreservedEmbedderData = continuationPreservedEmbedderData;
     }
 
     public PromiseCapabilityRecord getCapability() {
@@ -75,7 +77,11 @@ public final class PromiseReactionRecord {
         return asyncContextMapping;
     }
 
-    public static PromiseReactionRecord create(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping) {
-        return new PromiseReactionRecord(capability, handler, fulfill, asyncContextMapping);
+    public Object getContinuationPreservedEmbedderData() {
+        return continuationPreservedEmbedderData;
+    }
+
+    public static PromiseReactionRecord create(PromiseCapabilityRecord capability, JobCallback handler, boolean fulfill, AsyncContext asyncContextMapping, Object continuationPreservedEmbedderData) {
+        return new PromiseReactionRecord(capability, handler, fulfill, asyncContextMapping, continuationPreservedEmbedderData);
     }
 }

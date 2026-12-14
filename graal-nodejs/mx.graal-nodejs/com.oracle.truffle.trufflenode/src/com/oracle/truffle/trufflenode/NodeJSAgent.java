@@ -41,11 +41,13 @@
 package com.oracle.truffle.trufflenode;
 
 import com.oracle.truffle.js.runtime.JSAgent;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class NodeJSAgent extends JSAgent {
 
     private Thread thread;
     private long taskRunnerPointer;
+    private Object continuationPreservedEmbedderData = Undefined.instance;
 
     NodeJSAgent() {
         super(true);
@@ -65,6 +67,16 @@ public class NodeJSAgent extends JSAgent {
 
     synchronized long getTaskRunnerPointer() {
         return taskRunnerPointer;
+    }
+
+    @Override
+    public Object getContinuationPreservedEmbedderData() {
+        return continuationPreservedEmbedderData;
+    }
+
+    @Override
+    public void setContinuationPreservedEmbedderData(Object data) {
+        continuationPreservedEmbedderData = data;
     }
 
     @Override

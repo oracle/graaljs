@@ -241,7 +241,8 @@ if (typeof WebAssembly !== 'undefined') {
                 assert.strictEqual(setterCalls, 0);
             });
 
-            it(`ignores Promise species for internal promises in ${name}`, async function () {
+            // Stock Node.js v24.24.0 reads Promise[Symbol.species] when attaching the streaming handlers.
+            it.skipOnNode(`ignores Promise species for internal promises in ${name}`, async function () {
                 for (const failOptions of [false, true]) {
                     const body = response(emptyModule);
                     const optionsError = new Error('options conversion');

@@ -427,6 +427,17 @@ function splitEscapedAltNames(altNames) {
   return result;
 }
 
+// domainToASCII() is implemented on top of the URL host parser, which stops at
+// path, query and fragment delimiters ("/", "?", "#" and backslash),
+// percent-decodes and drops a few code points. Passing a hostname through it
+// can therefore yield a different host than the one the application actually
+// connects to (the original string is used for name resolution and SNI), so
+// the certificate would be checked against a host the application never asked
+// for. Every one of these code points (the WHATWG "forbidden host code point"
+// set) is invalid in a DNS hostname, so failing closed is safe.
+// eslint-disable-next-line no-control-regex
+const forbiddenHostCodePoint = /[\u0000\u0009\u000A\u000D\u0020#%/:<>?@[\]\\^|]/;
+
 exports.checkServerIdentity = function checkServerIdentity(hostname, cert) {
   const subject = cert.subject;
   const altNames = cert.subjectaltname;
@@ -439,8 +450,28 @@ exports.checkServerIdentity = function checkServerIdentity(hostname, cert) {
   // Remove trailing dots for error messages and matching.
   hostname = unfqdn(hostname);
   const hostnameASCIIWithoutFQDN = unfqdn(hostnameASCII);
-  const hostnameIsIP = net.isIP(hostname);
+
+  // URL hostnames retain brackets around IPv6 literals.
+  let hostnameIP = hostname;
+  if (hostname[0] === '[' && hostname[hostname.length - 1] === ']') {
+    const unbracketed = hostname.slice(1, -1);
+    if (net.isIP(unbracketed) === 6) {
+      hostnameIP = unbracketed;
+    }
+  }
+  const hostnameIsIP = net.isIP(hostnameIP);
   const hostnameASCIIIsIP = net.isIP(hostnameASCIIWithoutFQDN);
+
+  // The application's hostname is only meaningful for the exact string it
+  // supplied, but domainToASCII() can silently shorten it. Reject hostnames
+  // containing a forbidden host code point so the certificate is not validated
+  // against a host that was never requested (e.g. "agent1/.bank.example" must
+  // not be verified as "agent1"). IP literals are exempt because IPv6 uses
+  // "[", "]" and ":" legitimately.
+  if (!hostnameIsIP && forbiddenHostCodePoint.test(hostname)) {
+    return new ERR_TLS_CERT_ALTNAME_INVALID(
+      'Host contains a forbidden host code point', hostname, cert);
+  }
 
   if (altNames) {
     const splitAltNames = altNames.includes('"') ?
@@ -467,19 +498,18 @@ exports.checkServerIdentity = function checkServerIdentity(hostname, cert) {
   let reason = 'Unknown reason';
 
   // An IP literal must not be IDNA-normalized: domainToASCII() returns '' for
-  // an IPv6 literal (it is not a domain), so matching against the normalized
-  // host would skip IP-SAN matching for IPv6 entirely. Match IP hosts against
-  // the original hostname (net.isIP() rejects non-ASCII, so there is no IDNA
-  // confusion to guard against here); the normalized form is kept for the
-  // DNS-name path below.
+  // an unbracketed IPv6 literal (it is not a domain), while preserving brackets
+  // around a bracketed one. Match IP hosts against the unbracketed original
+  // hostname (net.isIP() rejects non-ASCII, so there is no IDNA confusion to
+  // guard against here); the normalized form is kept for the DNS-name path.
   if (hostnameIsIP) {
-    valid = ips.includes(canonicalizeIP(hostname));
+    valid = ips.includes(canonicalizeIP(hostnameIP));
     if (!valid) {
       reason =
         `IP: ${hostname} is not in the cert's list: ` + ips.join(', ');
     }
   } else if (dnsNames.length > 0 || subject?.CN) {
-    const hostParts = splitHost(hostnameASCIIWithoutFQDN);
+    const hostParts = splitHost(hostnameASCII);
     const wildcard = (pattern) => check(hostParts, pattern, true);
 
     if (dnsNames.length > 0) {

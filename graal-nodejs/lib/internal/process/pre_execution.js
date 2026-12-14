@@ -133,8 +133,6 @@ function prepareExecution(options) {
   initializeSourceMapsHandlers();
   initializeDeprecations();
 
-  initializeConfigFileSupport();
-
   require('internal/dns/utils').initializeDns();
   require('internal/graal/wasm');
 
@@ -206,7 +204,17 @@ function setupHttpProxy() {
   }
 
   const { setGlobalDispatcher, EnvHttpProxyAgent } = require('internal/deps/undici/undici');
-  const envHttpProxyAgent = new EnvHttpProxyAgent();
+  let envHttpProxyAgent;
+  try {
+    envHttpProxyAgent = new EnvHttpProxyAgent();
+  } catch (err) {
+    // The error for an unparseable proxy URL carries the raw value, which may
+    // contain credentials, and is printed when it is not caught.
+    if (err?.code === 'ERR_INVALID_URL' && typeof err.input === 'string') {
+      err.input = require('internal/http').redactProxyUrl(err.input);
+    }
+    throw err;
+  }
   setGlobalDispatcher(envHttpProxyAgent);
   // For fetch, we need to set the global dispatcher from here.
   // For http/https agents, we'll configure the global agent when they are
@@ -392,12 +400,6 @@ function setupSQLite() {
 
   const { BuiltinModule } = require('internal/bootstrap/realm');
   BuiltinModule.allowRequireByUsers('sqlite');
-}
-
-function initializeConfigFileSupport() {
-  if (getOptionValue('--experimental-config-file')) {
-    emitExperimentalWarning('--experimental-config-file');
-  }
 }
 
 function setupStreamIter() {

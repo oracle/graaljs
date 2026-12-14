@@ -77,6 +77,7 @@ public final class ContextData {
         SetBreakPoint,
         GetContinuationPreservedEmbedderData,
         SetContinuationPreservedEmbedderData,
+        RunMicrotask,
         NIOBufferInit,
         SharedMemMessagingInit,
         WasmStreamingCallback;

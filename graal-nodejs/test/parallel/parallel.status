@@ -110,6 +110,7 @@ test-v8-flags: FAIL
 
 # heapsnapshot/heapdump/EmbedderGraph is not supported
 test-heapdump-async-hooks-init-promise: SKIP
+test-heapdump-fs-mkdir-recursive: SKIP
 test-heapsnapshot-near-heap-limit-by-api-in-worker: SKIP
 test-heapsnapshot-near-heap-limit-worker: SKIP
 test-http2-ping-settings-heapdump: SKIP
@@ -119,6 +120,9 @@ test-worker-heap-snapshot: SKIP
 
 # https://example.com does not work in CI
 test-https-agent-unref-socket: SKIP
+
+# object not collected because BoundFunctionInstanceCallNode keeps it alive
+test-http2-server-peer-goaway-unread-body-gc: FAIL
 
 # missing support for ModifyCodeGenerationFromStringsCallback
 test-source-map-api: FAIL
@@ -216,6 +220,7 @@ test-snapshot-gzip: FAIL
 test-snapshot-incompatible: FAIL
 test-snapshot-namespaced-builtin: FAIL
 test-snapshot-net: FAIL
+test-snapshot-perf-hooks-gc-observer: FAIL
 test-snapshot-reproducible: FAIL
 test-snapshot-stack-trace-limit: FAIL
 test-snapshot-stack-trace-limit-mutation: FAIL
@@ -373,8 +378,6 @@ test-snapshot-reproducible: SKIP
 test-repl-user-error-handler: PASS, FLAKY
 
 [$system==win32]
-# https://github.com/nodejs/node/issues/59090
-test-inspector-network-fetch: PASS, FLAKY
 # https://github.com/nodejs/node/issues/59636
 test-fs-cp-sync-symlink-points-to-dest-error: SKIP
 test-fs-cp-async-symlink-points-to-dest: SKIP
@@ -388,14 +391,7 @@ test-performance-function: PASS, FLAKY
 # https://github.com/nodejs/node/issues/54346
 test-esm-loader-hooks-inspect-wait: PASS, FLAKY
 
-[$system==linux && $arch==s390x]
-# https://github.com/nodejs/node/issues/58353
-test-http2-debug: PASS, FLAKY
-
 [$system==macos]
-# https://github.com/nodejs/node/issues/42741
-test-http-server-headers-timeout-keepalive: PASS,FLAKY
-test-http-server-request-timeout-keepalive: PASS,FLAKY
 # https://github.com/nodejs/node/issues/60050
 test-cluster-dgram-1: SKIP
 
@@ -498,10 +494,10 @@ test-tls-set-default-ca-certificates-append-fetch: SKIP
 test-tls-set-default-ca-certificates-reset-fetch: SKIP
 test-inspector-invalid-protocol: SKIP
 
-[$asan==on]
-# https://github.com/nodejs/node/issues/39655
-test-cluster-primary-error: PASS, FLAKY
-
 [$arch==loong64]
 # https://github.com/nodejs/node/issues/51662
 test-http-correct-hostname: SKIP
+
+[$arch==riscv64]
+# Snapshot test works in some environments but not others for now on RISC-V
+test-snapshot-reproducible: PASS, FLAKY

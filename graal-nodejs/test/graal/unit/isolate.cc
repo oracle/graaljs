@@ -61,4 +61,24 @@ EXPORT_TO_JS(BasicTest) {
     args.GetReturnValue().Set(true);
 }
 
+#ifdef SUITE_INTERNALS
+void RunNativeMicrotask(void* data) {
+    Isolate* isolate = Isolate::GetCurrent();
+    HandleScope scope(isolate);
+    auto* persistent = static_cast<Global<Function>*>(data);
+    Local<Function> callback = persistent->Get(isolate);
+    delete persistent;
+
+    Local<Value> embedderData = isolate->GetContinuationPreservedEmbedderData();
+    [[maybe_unused]] auto result =
+        callback->Call(isolate->GetCurrentContext(), Undefined(isolate), 1, &embedderData);
+}
+#endif
+
+EXPORT_TO_JS(EnqueueNativeMicrotask) {
+    Isolate* isolate = args.GetIsolate();
+    auto* callback = new Global<Function>(isolate, args[0].As<Function>());
+    isolate->EnqueueMicrotask(RunNativeMicrotask, callback);
+}
+
 #undef SUITE

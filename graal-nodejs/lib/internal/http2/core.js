@@ -144,6 +144,7 @@ const {
   buildNgHeaderString,
   getAuthority,
   getDefaultSettings,
+  getQueuedDataSize,
   getSessionState,
   getSettings,
   getStreamState,
@@ -153,6 +154,7 @@ const {
   kStrictSingleValueFields,
   kSocket,
   kRequest,
+  kConsumeInbound,
   kProtocol,
   kProxySocket,
   MAX_ADDITIONAL_SETTINGS,
@@ -340,6 +342,7 @@ const STREAM_FLAGS_HEADERS_SENT = 0x4;
 const STREAM_FLAGS_HEAD_REQUEST = 0x8;
 const STREAM_FLAGS_ABORTED = 0x10;
 const STREAM_FLAGS_HAS_TRAILERS = 0x20;
+const STREAM_FLAGS_RST_DEFERRED = 0x40;
 
 const SESSION_FLAGS_PENDING = 0x0;
 const SESSION_FLAGS_READY = 0x1;
@@ -349,6 +352,15 @@ const SESSION_FLAGS_DESTROYED = 0x4;
 // Top level to avoid creating a closure
 function emit(self, ...args) {
   ReflectApply(self.emit, self, args);
+}
+
+function emitStream(session, stream, headers, flags, rawHeaders) {
+  if (session[kSocket]?.destroyed) {
+    stream.on('error', () => {});
+    stream.destroy();
+    return;
+  }
+  session.emit('stream', stream, headers, flags, rawHeaders);
 }
 
 // Called when a new block of headers has been received for a given
@@ -435,7 +447,7 @@ function onSessionHeaders(handle, id, cat, flags, headers, sensitiveHeaders) {
     }
     if (endOfStream)
       stream[kState].endAfterHeaders = true;
-    process.nextTick(emit, session, 'stream', stream, obj, flags, headers);
+    process.nextTick(emitStream, session, stream, obj, flags, headers);
   } else {
     let event;
     const status = obj[HTTP2_HEADER_STATUS];
@@ -616,6 +628,9 @@ function onStreamClose(code, peerReset) {
     closeStream(stream, code, kNoRstStream);
 
   stream[kState].fd = -1;
+  // nghttp2 has already closed the stream, a deferred RST_STREAM is moot.
+  stream[kState].flags &= ~STREAM_FLAGS_RST_DEFERRED;
+
   // Defer destroy we actually emit end.
   if (!stream.readable || code !== NGHTTP2_NO_ERROR) {
     // If errored or ended, we can destroy immediately.
@@ -1964,12 +1979,29 @@ function trackWriteState(stream, bytes) {
 }
 
 function streamOnResume() {
-  if (!this.destroyed)
-    this[kHandle].readStart();
+  if (this.destroyed) return;
+  this[kConsumeInbound]();
+  this[kHandle]?.readStart();
+}
+
+function onHttp2StreamRead(arrayBuffer) {
+  const stream = this[kOwner];
+  if (stream !== undefined) {
+    const nread = streamBaseState[kReadBytesOrError];
+    if (nread > 0) {
+      stream[kState].inboundDataUnreported += nread;
+    }
+  }
+
+  const result = onStreamRead.call(this, arrayBuffer);
+  if (stream !== undefined) {
+    stream[kConsumeInbound]();
+  }
+  return result;
 }
 
 function streamOnPause() {
-  if (!this.destroyed && !this.pending)
+  if (!this.destroyed && !this.pending && this[kHandle] !== undefined)
     this[kHandle].readStop();
 }
 
@@ -2049,7 +2081,7 @@ function finishSendTrailers(stream, headersList) {
   // there is nothing to do.
   // This can happen because finishSendTrailers is
   // scheduled via setImmediate.
-  if (stream.destroyed) {
+  if (stream.destroyed || stream[kHandle] === undefined) {
     return;
   }
 
@@ -2093,10 +2125,14 @@ function closeStream(stream, code, rstStreamStatus = kSubmitRstStream) {
   if (rstStreamStatus !== kNoRstStream) {
     const finishFn = finishCloseStream.bind(stream, code);
     if (!ending || stream.writableFinished || code !== NGHTTP2_NO_ERROR ||
-        rstStreamStatus === kForceRstStream)
+        rstStreamStatus === kForceRstStream) {
       finishFn();
-    else
-      stream.once('finish', finishFn);
+    } else {
+      // Remember that the RST_STREAM is still owed, so that destroying the
+      // stream before 'finish' can submit it. See Http2Stream#_destroy().
+      state.flags |= STREAM_FLAGS_RST_DEFERRED;
+      stream.once('finish', finishCloseStream.bind(stream, code));
+    }
   }
 
   if (type === NGHTTP2_SESSION_CLIENT) {
@@ -2109,6 +2145,7 @@ function closeStream(stream, code, rstStreamStatus = kSubmitRstStream) {
 }
 
 function finishCloseStream(code) {
+  this[kState].flags &= ~STREAM_FLAGS_RST_DEFERRED;
   const rstStreamFn = submitRstStream.bind(this, code);
   // If the handle has not yet been assigned, queue up the request to
   // ensure that the RST_STREAM frame is sent after the stream ID has
@@ -2146,6 +2183,7 @@ class Http2Stream extends Duplex {
 
     this[kState] = {
       didRead: false,
+      inboundDataUnreported: 0,
       flags: STREAM_FLAGS_PENDING,
       rstCode: NGHTTP2_NO_ERROR,
       writeQueueSize: 0,
@@ -2190,7 +2228,7 @@ class Http2Stream extends Duplex {
     this[async_id_symbol] = handle.getAsyncId();
     handle[kOwner] = this;
     this[kHandle] = handle;
-    handle.onread = onStreamRead;
+    handle.onread = onHttp2StreamRead;
     this.uncork();
     this.emit('ready');
   }
@@ -2301,7 +2339,7 @@ class Http2Stream extends Duplex {
   // State information for the Http2Stream
   get state() {
     const id = this[kID];
-    if (this.destroyed || id === undefined)
+    if (this.destroyed || id === undefined || this[kHandle] === undefined)
       return {};
     return getStreamState(this[kHandle], id);
   }
@@ -2339,6 +2377,10 @@ class Http2Stream extends Duplex {
     // emitted.
     if (this.destroyed)
       return;
+
+    // The stream was detached from its session, nothing can be written.
+    if (this[kHandle] === undefined)
+      return cb(new ERR_HTTP2_INVALID_STREAM());
 
     this[kUpdateTimer]();
     if (!this.headersSent)
@@ -2424,6 +2466,30 @@ class Http2Stream extends Duplex {
     } else {
       this.once('ready', streamOnResume);
     }
+  }
+
+  read(n) {
+    const chunk = super.read(n);
+    if (chunk !== null)
+      this[kConsumeInbound]();
+    return chunk;
+  }
+
+  [kConsumeInbound]() {
+    if (this.destroyed) return;
+
+    const state = this[kState];
+    let remaining = getQueuedDataSize(this);
+    const request = this[kRequest];
+    if (request !== null && request !== undefined && !request.destroyed) {
+      remaining += getQueuedDataSize(request);
+    }
+    if (remaining >= state.inboundDataUnreported) {
+      return;
+    }
+
+    this[kHandle]?.consumeInbound(remaining);
+    state.inboundDataUnreported = remaining;
   }
 
   sendTrailers(headers) {
@@ -2520,8 +2586,16 @@ class Http2Stream extends Duplex {
     }
     const hasHandle = handle !== undefined;
 
-    if (!this.closed)
+    if (!this.closed) {
       closeStream(this, code, hasHandle ? kForceRstStream : kNoRstStream);
+    } else if (state.flags & STREAM_FLAGS_RST_DEFERRED) {
+      // close() deferred the RST_STREAM until 'finish', which will never be
+      // emitted now. Submit it here, otherwise nghttp2 keeps the stream open
+      // with a data provider that no longer has a stream to read from.
+      state.flags &= ~STREAM_FLAGS_RST_DEFERRED;
+      if (hasHandle)
+        handle.rstStream(code);
+    }
     this.push(null);
 
     if (hasHandle) {
@@ -2628,7 +2702,7 @@ function callTimeout(self, session) {
   // happens, meaning that if a write is ongoing it should never equal the
   // newly fetched, updated value.
   if (self[kState].writeQueueSize > 0) {
-    const handle = session[kHandle];
+    const handle = session?.[kHandle];
     const chunksSentSinceLastWrite = handle !== undefined ?
       handle.chunksSentSinceLastWrite : null;
     if (chunksSentSinceLastWrite !== null &&
@@ -3639,14 +3713,48 @@ function setupCompat(ev) {
   }
 }
 
+// Releases the native handle of a stream that nghttp2 already closed and that
+// was left out of a destroyed session. The data it received is already in its
+// readable buffer, so it can still be read.
+function releaseDetachedStream(stream) {
+  const handle = stream[kHandle];
+  stream[kHandle] = undefined;
+  if (handle !== undefined)
+    handle.destroy();
+}
+
 function socketOnClose() {
   const session = this[kBoundSession];
   if (session !== undefined) {
     debugSessionObj(session, 'socket closed');
     const err = session.connecting ? new ERR_SOCKET_CLOSED() : null;
     const state = session[kState];
-    state.streams.forEach((stream) => stream.close(NGHTTP2_CANCEL));
+    const handle = session[kHandle];
     state.pendingStreams.forEach((stream) => stream.close(NGHTTP2_CANCEL));
+    if (err === null && session.closed && state.streams.size > 0 &&
+        handle !== undefined && !handle.hasPendingData()) {
+      // The session is closing gracefully and nghttp2 is done with it, so the
+      // remaining streams are already closed. Those that also received all
+      // of their data are taken out of the session, so that they stay
+      // readable without keeping the session alive, and the session is
+      // destroyed. The other streams are cancelled.
+      debugSessionObj(session, 'socket closed with streams left to drain');
+      const detached = [];
+      state.streams.forEach((stream) => {
+        if (stream.closed && stream._readableState.ended)
+          detached[detached.length] = stream;
+        else
+          stream.close(NGHTTP2_CANCEL);
+      });
+      for (let i = 0; i < detached.length; i++)
+        state.streams.delete(detached[i][kID]);
+      session.close();
+      closeSession(session, NGHTTP2_NO_ERROR, err);
+      for (let i = 0; i < detached.length; i++)
+        releaseDetachedStream(detached[i]);
+      return;
+    }
+    state.streams.forEach((stream) => stream.close(NGHTTP2_CANCEL));
     session.close();
     closeSession(session, NGHTTP2_NO_ERROR, err);
   }
@@ -3816,7 +3924,7 @@ function getUnpackedSettings(buf, options = kEmptyObject) {
   return settings;
 }
 
-function performServerHandshake(socket, options = {}) {
+function performServerHandshake(socket, options = kEmptyObject) {
   options = initializeOptions(options);
   return new ServerHttp2Session(options, socket, undefined);
 }
