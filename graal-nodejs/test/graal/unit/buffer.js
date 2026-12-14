@@ -158,10 +158,11 @@ describe('Buffer.utf8Slice', function() {
             Buffer.alloc(10).utf8Slice(-1, 10)
         }, RangeErrorOutOfRange);
     });
-    it('should check range #2', function() {
-        assert.throws(() => {
-            Buffer.alloc(10).utf8Slice(11, 10)
-        }, RangeErrorOutOfRange);
+    it('should return an empty string when start is past the buffer and end <= start', function() {
+        const buffer = Buffer.alloc(10);
+        assert.strictEqual(buffer.utf8Slice(11, 10), '');
+        assert.strictEqual(buffer.utf8Slice(11, 11), '');
+        assert.strictEqual(buffer.utf8Slice(12, 11), '');
     });
     it('should check range #3', function() {
         assert.throws(() => {
@@ -172,6 +173,12 @@ describe('Buffer.utf8Slice', function() {
         assert.throws(() => {
             Buffer.alloc(10).utf8Slice(0, 11)
         }, RangeErrorOutOfRange);
+    });
+    it('should compare large indices before checking the buffer length', function() {
+        const buffer = Buffer.alloc(10);
+        const index = 2 ** 31;
+        assert.strictEqual(buffer.utf8Slice(index + 1, index), '');
+        assert.throws(() => buffer.utf8Slice(index, index + 1), RangeErrorOutOfRange);
     });
     it('should slice the full buffer with no arguments', function() {
         assert.strictEqual(Buffer.alloc(10).utf8Slice().length, 10);
