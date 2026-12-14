@@ -388,6 +388,7 @@ if (typeof WebAssembly !== 'undefined') {
     }).timeout(WORKER_TEST_TIMEOUT);
 
     it.skipOnNode('preserves the address type of cloned shared memory64 objects and buffers', function() {
+      this.timeout(WORKER_TEST_TIMEOUT);
       const source = `
         const assert = require('assert');
         const { Worker } = require('worker_threads');
@@ -426,7 +427,7 @@ if (typeof WebAssembly !== 'undefined') {
       ], { encoding: 'utf8' });
       assert.strictEqual(result.status, 0, result.stderr);
       assert.strictEqual(result.stdout, 'ok\n');
-    }).timeout(WORKER_TEST_TIMEOUT);
+    });
 
     it('obtains the maximum before a module-defined memory is exported', function() {
       /*
