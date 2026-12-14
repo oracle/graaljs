@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,6 +41,9 @@
 
 const assert = require('assert');
 
+// Mocha's timeout cannot interrupt spawnSync.
+const CHILD_TIMEOUT = 20000;
+
 describe('waitAsync', function () {
     it('should work with finite timeout', function() {
         this.timeout(30000);
@@ -58,6 +61,8 @@ describe('waitAsync', function () {
 
           Atomics.waitAsync(i32a, 0, 0, 10000);
 
+          // Keep the worker alive until the parent acknowledges the notification.
+          parentPort.once('message', () => parentPort.close());
           parentPort.postMessage(sab);`;
 
         const code = `
@@ -70,9 +75,11 @@ describe('waitAsync', function () {
             var i32a = new Int32Array(sab);
             const count = Atomics.notify(i32a, 0, 1);
             assert.strictEqual(count, 1);
+            w.postMessage('notified');
           });`;
 
-        const result = spawnSync(process.execPath, ['-e', code]);
+        const result = spawnSync(process.execPath, ['-e', code], { timeout: CHILD_TIMEOUT, killSignal: 'SIGKILL' });
+        assert.ifError(result.error);
         assert.strictEqual(result.status, 0, result.stderr.toString());
         assert.strictEqual(result.stderr.toString(), '');
     });
@@ -92,6 +99,7 @@ describe('waitAsync', function () {
 
         Atomics.waitAsync(i32a, 0, 0, Infinity);
 
+        parentPort.once('message', () => parentPort.close());
         parentPort.postMessage(sab);`;
 
       const code = `
@@ -104,9 +112,11 @@ describe('waitAsync', function () {
           var i32a = new Int32Array(sab);
           const count = Atomics.notify(i32a, 0, 1);
           assert.strictEqual(count, 1);
+          w.postMessage('notified');
         });`;
 
-      const result = spawnSync(process.execPath, ['-e', code]);
+      const result = spawnSync(process.execPath, ['-e', code], { timeout: CHILD_TIMEOUT, killSignal: 'SIGKILL' });
+      assert.ifError(result.error);
       assert.strictEqual(result.status, 0, result.stderr.toString());
       assert.strictEqual(result.stderr.toString(), '');
   });
