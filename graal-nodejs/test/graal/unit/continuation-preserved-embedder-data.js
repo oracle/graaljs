@@ -49,8 +49,12 @@ describe('ContinuationPreservedEmbedderData', function () {
         runInChild(checkEmbedderData);
     });
 
-    it('isolates AsyncLocalStorage during each finalization callback', function () {
+    it('preserves AsyncLocalStorage within each registry cleanup', function () {
         runInChild(checkFinalizationRegistry);
+    });
+
+    it.skipOnNode('preserves AsyncLocalStorage for synchronous cleanupSome', function () {
+        runInChild(checkCleanupSome, { flags: ['--js.ecmascript-version=staging'] });
     });
 
     it('preserves embedder data for JavaScript microtasks', function () {
@@ -58,13 +62,14 @@ describe('ContinuationPreservedEmbedderData', function () {
     });
 
     it('preserves embedder data for native microtasks', function () {
-        runInChild(checkNativeMicrotasks, require.resolve('./_unit'));
+        runInChild(checkNativeMicrotasks, { args: [require.resolve('./_unit')] });
     });
 });
 
-function runInChild(check, ...args) {
+function runInChild(check, { flags = [], args = [] } = {}) {
     const result = spawnSync(process.execPath, [
         ...process.execArgv,
+        ...flags,
         '--expose-internals',
         '--expose-gc',
         '--unhandled-rejections=strict',
@@ -184,19 +189,22 @@ async function checkFinalizationRegistry() {
     const { runMicrotasks } = internalBinding('task_queue');
 
     const storage = new AsyncLocalStorage();
-    const seenStores = [];
-    const cleanup = (heldValue) => {
-        seenStores.push(storage.getStore());
-        storage.enterWith(heldValue);
-    };
+    const seenStores = [[], []];
     const token = {};
-    const registries = ['first finalizer', 'second finalizer'].map((heldValue) => {
-        const registry = new FinalizationRegistry(cleanup);
-        registry.register({}, heldValue, token);
+    // Sharing a target makes both cells of each registry eligible in the same GC.
+    let target = {};
+    const registries = seenStores.map((stores, store) => {
+        const registry = new FinalizationRegistry((heldValue) => {
+            stores.push(storage.getStore());
+            storage.enterWith(heldValue);
+        });
+        registry.register(target, store, token);
+        registry.register(target, store, token);
         return registry;
     });
+    target = null;
 
-    for (let i = 0; i < 20 && seenStores.length < registries.length; i++) {
+    for (let i = 0; i < 20 && seenStores.some((stores) => stores.length < 2); i++) {
         storage.run('checkpoint', () => {
             global.gc();
             runMicrotasks();
@@ -205,10 +213,32 @@ async function checkFinalizationRegistry() {
         await setImmediate();
     }
 
-    assert.deepStrictEqual(seenStores, [undefined, undefined]);
+    assert.deepStrictEqual(seenStores, [[undefined, 0], [undefined, 1]]);
     for (const registry of registries) {
         assert.strictEqual(registry.unregister(token), false);
     }
+}
+
+async function checkCleanupSome() {
+    const assert = require('node:assert/strict');
+    const { AsyncLocalStorage } = require('node:async_hooks');
+
+    const storage = new AsyncLocalStorage();
+    const registry = new FinalizationRegistry(() => assert.fail('Unexpected host finalization callback'));
+    registry.register({}, 'cleanupSome update');
+
+    const seenStores = [];
+    storage.run('caller', () => {
+        for (let i = 0; i < 20 && seenStores.length === 0; i++) {
+            global.gc();
+            registry.cleanupSome((heldValue) => {
+                seenStores.push(storage.getStore());
+                storage.enterWith(heldValue);
+            });
+        }
+        assert.deepStrictEqual(seenStores, ['caller']);
+        assert.strictEqual(storage.getStore(), 'cleanupSome update');
+    });
 }
 
 async function checkJavaScriptMicrotasks() {
