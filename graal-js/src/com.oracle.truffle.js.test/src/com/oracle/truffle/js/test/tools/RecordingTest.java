@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -51,8 +51,11 @@ import org.junit.Test;
 
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
+import com.oracle.truffle.js.nodes.NodeFactory;
 import com.oracle.truffle.js.nodes.ScriptNode;
+import com.oracle.truffle.js.parser.BytecodeSnapshot;
 import com.oracle.truffle.js.parser.JSParser;
+import com.oracle.truffle.js.parser.JavaScriptTranslator;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.snapshot.Recording;
@@ -75,46 +78,36 @@ public class RecordingTest extends JSTest {
     @Test
     public void recordingEncodeDecodeTest() throws IOException {
         JSContext context = testHelper.getJSContext();
-        Source source = Source.newBuilder(JavaScriptLanguage.ID, "" +
-                        "const PI = 3.14;" +
-                        "const TRUE = true;" +
-                        "const bi = BigInt(123456);" +
-                        "const theBiggestInt = 9007199254740990n;" +
-                        "switch (TRUE) { case true: break; default: 1; };" +
-                        "var sqr = (y) => y * y;" +
-                        "let print = function(){};" +
-                        "function test(n) {" +
-                        "  let me = 40;" +
-                        "  if (!n) { return -1; }" +
-                        "  const ant = 69;" +
-                        "  label: for (let i = 0; i < sqr(n); i++) { " +
-                        "    if (i % 2 == 0) {" +
-                        "      --me;" +
-                        "      print('hello' + ant);" +
-                        "      continue;" +
-                        "    } else {" +
-                        "      break label;" +
-                        "    }" +
-                        "  }" +
-                        "  function closure(a) { me += a; return ++me; }" +
-                        "  return closure(2);" +
-                        "}" +
-                        "test(5.5);" +
-                        "",
-                        "recordingTest.js").build();
+        Source source = Source.newBuilder(JavaScriptLanguage.ID, """
+                        const PI = 3.14;
+                        const TRUE = true;
+                        const bi = BigInt(123456);
+                        const theBiggestInt = 9007199254740990n;
+                        switch (TRUE) { case true: break; default: 1; };
+                        var sqr = (y) => y * y;
+                        let print = function(){};
+                        function test(n) {
+                          let me = 40;
+                          if (!n) { return -1; }
+                          const ant = 69;
+                          label: for (let i = 0; i < sqr(n); i++) {
+                            if (i % 2 == 0) {
+                              --me;
+                              print('hello' + ant);
+                              continue;
+                            } else {
+                              break label;
+                            }
+                          }
+                          function closure(a) { me += a; return ++me; }
+                          return closure(2);
+                        }
+                        test(5.5);
+                        """, "recordingTest.js").build();
 
         String prefix = "";
         String suffix = "";
-        Recording rec = Recording.recordSource(source, context, false, prefix, suffix);
-
-        byte[] snapshot;
-        try (ByteArrayOutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, true);
-            snapshot = outs.toByteArray();
-        }
-        try (OutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, false);
-        }
+        byte[] snapshot = createSnapshot(context, source, prefix, suffix);
 
         ScriptNode script = ((JSParser) context.getEvaluator()).parseScript(context, source, ByteBuffer.wrap(snapshot));
         Object result = script.run(testHelper.getRealm());
@@ -124,40 +117,30 @@ public class RecordingTest extends JSTest {
     @Test
     public void testFunctionWrap() throws IOException {
         JSContext context = testHelper.getJSContext();
-        Source source = Source.newBuilder(JavaScriptLanguage.ID, "" +
-                        "const {" +
-                        "  Array," +
-                        "} = {Array: primordials?.Array ?? globalThis?.Array};" +
-                        "let array = new Array();" +
-                        "for (let i = 0; i < 3; ++i) {" +
-                        "  array.push(...[1,3,3,7]);" +
-                        "}" +
-                        "let ok = [...'ok'];" +
-                        "function test(str) {" +
-                        "  const len = str.length;" +
-                        "  if (len === 0) return '';" +
-                        "  let res = '', i = 0;" +
-                        "  do {" +
-                        "    res += str[i].toUpperCase();" +
-                        "  } while (++i < len);" +
-                        "  return res;" +
-                        "}" +
-                        "return test(ok);" +
-                        "",
-                        "recordingTest.js").build();
+        Source source = Source.newBuilder(JavaScriptLanguage.ID, """
+                        const {
+                          Array,
+                        } = {Array: primordials?.Array ?? globalThis?.Array};
+                        let array = new Array();
+                        for (let i = 0; i < 3; ++i) {
+                          array.push(...[1,3,3,7]);
+                        }
+                        let ok = [...'ok'];
+                        function test(str) {
+                          const len = str.length;
+                          if (len === 0) return '';
+                          let res = '', i = 0;
+                          do {
+                            res += str[i].toUpperCase();
+                          } while (++i < len);
+                          return res;
+                        }
+                        return test(ok);
+                        """, "recordingTest.js").build();
 
         String prefix = "(function (exports, require, module, process, internalBinding, primordials) {'use strict';";
         String suffix = "\n})()";
-        Recording rec = Recording.recordSource(source, context, false, prefix, suffix);
-
-        byte[] snapshot;
-        try (ByteArrayOutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, true);
-            snapshot = outs.toByteArray();
-        }
-        try (OutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, false);
-        }
+        byte[] snapshot = createSnapshot(context, source, prefix, suffix);
 
         ScriptNode script = ((JSParser) context.getEvaluator()).parseScript(context, source, ByteBuffer.wrap(snapshot));
         Object result = script.run(testHelper.getRealm());
@@ -168,13 +151,7 @@ public class RecordingTest extends JSTest {
     public void testUnpairedSurrogate() throws IOException {
         JSContext context = testHelper.getJSContext();
         Source source = Source.newBuilder(JavaScriptLanguage.ID, "'\\ud834'", "test.js").build();
-        Recording rec = Recording.recordSource(source, context, false, "", "");
-
-        byte[] snapshot;
-        try (ByteArrayOutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, true);
-            snapshot = outs.toByteArray();
-        }
+        byte[] snapshot = createSnapshot(context, source, "", "");
 
         ScriptNode script = ((JSParser) context.getEvaluator()).parseScript(context, source, ByteBuffer.wrap(snapshot));
         Object result = script.run(testHelper.getRealm());
@@ -185,19 +162,42 @@ public class RecordingTest extends JSTest {
     public void testImport() throws IOException {
         JSContext context = testHelper.getJSContext();
         Source source = Source.newBuilder(JavaScriptLanguage.ID, "import('test.mjs');", "test.js").build();
-        Recording rec = Recording.recordSource(source, context, false, "", "");
-
-        byte[] snapshot;
-        try (ByteArrayOutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, true);
-            snapshot = outs.toByteArray();
-        }
-        try (ByteArrayOutputStream outs = new ByteArrayOutputStream()) {
-            rec.saveToStream(source.getName(), outs, false);
-        }
+        byte[] snapshot = createSnapshot(context, source, "", "");
 
         ScriptNode script = ((JSParser) context.getEvaluator()).parseScript(context, source, ByteBuffer.wrap(snapshot));
         script.run(testHelper.getRealm());
+    }
+
+    @Test
+    public void testGlobalDeclarationsAndClass() throws IOException {
+        JSContext context = testHelper.getJSContext();
+        Source source = Source.newBuilder(JavaScriptLanguage.ID, """
+                        var variable = 1;
+                        function functionDeclaration() { return 2; }
+                        let lexical = 3;
+                        const constant = 4;
+                        class C { field = 5; }
+                        variable + functionDeclaration() + lexical + constant + new C().field;
+                        """, "snapshotTest.js").build();
+
+        byte[] snapshot = createSnapshot(context, source, "", "");
+        ScriptNode script = ((JSParser) context.getEvaluator()).parseScript(context, source, ByteBuffer.wrap(snapshot));
+        assertEquals(15, script.run(testHelper.getRealm()));
+    }
+
+    private static byte[] createSnapshot(JSContext context, Source source, String prefix, String suffix) throws IOException {
+        if (context.getLanguageOptions().bytecodeInterpreter()) {
+            ScriptNode script = JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, source, false, prefix, suffix);
+            return BytecodeSnapshot.serialize(script, source);
+        }
+        Recording recording = Recording.recordSource(source, context, false, prefix, suffix);
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            recording.saveToStream(source.getName(), output, true);
+            try (OutputStream javaOutput = new ByteArrayOutputStream()) {
+                recording.saveToStream(source.getName(), javaOutput, false);
+            }
+            return output.toByteArray();
+        }
     }
 
 }

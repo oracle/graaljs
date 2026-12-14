@@ -41,11 +41,13 @@
 package com.oracle.truffle.js.nodes.binary;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.NodeInfo;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.Truncatable;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "+")
 public abstract class JSAddNormalNode extends JSAddNode implements Truncatable {
     protected JSAddNormalNode(JavaScriptNode left, JavaScriptNode right) {

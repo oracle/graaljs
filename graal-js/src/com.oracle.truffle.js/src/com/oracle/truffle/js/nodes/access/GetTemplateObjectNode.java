@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.access;
 import java.util.Set;
 
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -52,7 +53,6 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.objects.JSAttributes;
-import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 
 /**
@@ -78,18 +78,35 @@ public abstract class GetTemplateObjectNode extends JavaScriptNode {
         this.identity = identity;
     }
 
+    @NeverDefault
     public static GetTemplateObjectNode create(JSContext context, ArrayLiteralNode rawStrings, ArrayLiteralNode cookedStrings) {
         return GetTemplateObjectNodeGen.create(context, rawStrings, cookedStrings);
     }
 
+    @NeverDefault
+    public static GetTemplateObjectNode create(JSContext context, Object identity, Object[] rawStrings, Object[] cookedStrings) {
+        return GetTemplateObjectNodeGen.create(context, createArrayLiteral(context, rawStrings), createArrayLiteral(context, cookedStrings), identity);
+    }
+
+    private static ArrayLiteralNode createArrayLiteral(JSContext context, Object[] strings) {
+        JavaScriptNode[] elements = new JavaScriptNode[strings.length];
+        for (int i = 0; i < strings.length; i++) {
+            elements[i] = JSConstantNode.create(strings[i]);
+        }
+        return ArrayLiteralNode.create(context, elements);
+    }
+
+    @Override
+    public abstract JSArrayObject execute(VirtualFrame frame);
+
     @Specialization(guards = "!context.isMultiContext()", assumptions = "context.getSingleRealmAssumption()")
-    protected JSDynamicObject doCached(@SuppressWarnings("unused") VirtualFrame frame,
-                    @Cached(value = "doUncached(frame)", neverDefault = true) JSDynamicObject cachedTemplate) {
+    protected JSArrayObject doCached(@SuppressWarnings("unused") VirtualFrame frame,
+                    @Cached(value = "doUncached(frame)", neverDefault = true) JSArrayObject cachedTemplate) {
         return cachedTemplate;
     }
 
     @Specialization(replaces = "doCached")
-    protected JSDynamicObject doUncached(VirtualFrame frame) {
+    protected JSArrayObject doUncached(VirtualFrame frame) {
         JSArrayObject cached = Boundaries.mapGet(getRealm().getTemplateRegistry(), identity);
         if (cached != null) {
             return cached;

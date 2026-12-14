@@ -43,8 +43,11 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -61,6 +64,7 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "&")
 public abstract class JSBitwiseAndNode extends JSBinaryNode {
 
@@ -78,63 +82,64 @@ public abstract class JSBitwiseAndNode extends JSBinaryNode {
         return JSBitwiseAndNodeGen.create(lhs, rhs);
     }
 
-    public abstract Object executeObject(Object a, Object b);
+    public abstract Object execute(Object a, Object b);
 
     @Specialization
-    protected int doInteger(int a, int b) {
+    @ForceQuickening
+    public static int doInteger(int a, int b) {
         return a & b;
     }
 
     @Specialization
-    protected int doSafeIntegerInt(SafeInteger a, int b) {
+    public static int doSafeIntegerInt(SafeInteger a, int b) {
         return doInteger(a.intValue(), b);
     }
 
     @Specialization
-    protected int doIntSafeInteger(int a, SafeInteger b) {
+    public static int doIntSafeInteger(int a, SafeInteger b) {
         return doInteger(a, b.intValue());
     }
 
     @Specialization
-    protected int doSafeInteger(SafeInteger a, SafeInteger b) {
+    public static int doSafeInteger(SafeInteger a, SafeInteger b) {
         return doInteger(a.intValue(), b.intValue());
     }
 
     @Specialization
-    protected int doDouble(double a, double b,
+    public static int doDouble(double a, double b,
                     @Cached JSToInt32Node leftInt32,
                     @Cached JSToInt32Node rightInt32) {
         return doInteger(leftInt32.executeInt(a), rightInt32.executeInt(b));
     }
 
     @Specialization
-    protected BigInt doBigInt(BigInt a, BigInt b) {
+    public static BigInt doBigInt(BigInt a, BigInt b) {
         return a.and(b);
     }
 
     @InliningCutoff
     @Specialization(guards = "hasOverloadedOperators(a) || hasOverloadedOperators(b)")
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_AMPERSAND;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {"doInteger", "doIntSafeInteger", "doSafeIntegerInt", "doSafeInteger",
                     "doDouble", "doBigInt"})
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSToNumericNode leftNumeric,
                     @Cached JSToNumericNode rightNumeric,
-                    @Cached("createInner()") JSBitwiseAndNode and,
+                    @Cached JSBitwiseAndNode and,
                     @Cached InlinedBranchProfile mixedNumericTypes) {
         Object left = leftNumeric.execute(a);
         Object right = rightNumeric.execute(b);
         ensureBothSameNumericType(left, right, node, mixedNumericTypes);
-        return and.executeObject(left, right);
+        return and.execute(left, right);
     }
 
     @Override
@@ -142,7 +147,8 @@ public abstract class JSBitwiseAndNode extends JSBinaryNode {
         return JSBitwiseAndNodeGen.create(cloneUninitialized(getLeft(), materializedTags), cloneUninitialized(getRight(), materializedTags));
     }
 
-    public static final JSBitwiseAndNode createInner() {
+    @NeverDefault
+    public static final JSBitwiseAndNode create() {
         return JSBitwiseAndNodeGen.create(null, null);
     }
 }

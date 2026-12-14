@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,7 +50,7 @@ public final class Undefined {
 
     public static final TruffleString NAME = Strings.UNDEFINED;
     public static final TruffleString TYPE_NAME = NAME;
-    public static final JSDynamicObject instance = new Nullish();
+    public static final Nullish instance = new Nullish();
 
     private Undefined() {
     }

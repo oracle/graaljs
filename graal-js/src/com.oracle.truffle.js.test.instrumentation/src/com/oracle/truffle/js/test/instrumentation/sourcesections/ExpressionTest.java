@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2019, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,7 +40,13 @@
  */
 package com.oracle.truffle.js.test.instrumentation.sourcesections;
 
+import static org.junit.Assert.assertEquals;
+
+import java.util.List;
+
 import org.junit.Test;
+
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class ExpressionTest extends SourceSectionInstrumentationTest {
 
@@ -56,6 +62,45 @@ public class ExpressionTest extends SourceSectionInstrumentationTest {
                         "b",
                         "a + b",
         });
+    }
+
+    @Test
+    public void commaAndVoidExpressionResults() {
+        context.eval("js", "var a = 1, b = 2, c = 3;");
+        List<Object> results = evalExpressions("(void a, b), void c;");
+        assertSourceSections(new String[]{"a", "void a", "b", "(void a, b)", "c", "void c", "(void a, b), void c"});
+        assertEquals(List.of(1, Undefined.instance, 2, 2, 3, Undefined.instance, Undefined.instance), results);
+    }
+
+    @Test
+    public void discardedLexicalGlobalAssignmentResult() {
+        List<Object> results = evalExpressions("let scale = 1; function update() { scale = 2; scale = 3; } update();");
+        assertSourceSections(new String[]{"1", "update", "2", "scale = 2", "3", "scale = 3", "update()"});
+        assertEquals(List.of(2, 2, 3, 3, Undefined.instance), results.subList(2, results.size()));
+    }
+
+    @Test
+    public void typeofMissingIdentifier() {
+        evalExpressions("typeof missing;");
+        assertSourceSections(new String[]{"missing", "typeof missing"});
+    }
+
+    @Test
+    public void typeofGlobalVariable() {
+        evalExpressions("var value = 42; typeof value;");
+        assertSourceSections(new String[]{"42", "value", "typeof value"});
+    }
+
+    @Test
+    public void typeofBlockVariable() {
+        evalExpressions("{ let value = 42; typeof value; }");
+        assertSourceSections(new String[]{"42", "value", "typeof value"});
+    }
+
+    @Test
+    public void annexBFunctionTransfer() {
+        evalExpressions("{ function declared() {} }");
+        assertSourceSections(new String[]{"function declared() {}"});
     }
 
     @Test

@@ -49,6 +49,7 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.TruffleStackTraceElement;
+import com.oracle.truffle.api.bytecode.ContinuationRootNode;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.StandardTags;
@@ -63,6 +64,7 @@ import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.access.PropertySetNode;
 import com.oracle.truffle.js.nodes.arguments.AccessIndexedArgumentNode;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
@@ -112,10 +114,10 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
     private final ConditionProfile resumptionTypeProf = ConditionProfile.create();
     private final BranchProfile saveStackBranch = BranchProfile.create();
 
-    static final HiddenKey ASYNC_CONTEXT = new HiddenKey("AsyncContext");
-    static final HiddenKey ASYNC_TARGET = new HiddenKey("AsyncTarget");
-    static final HiddenKey ASYNC_GENERATOR = new HiddenKey("AsyncGenerator");
-    static final HiddenKey ASYNC_CALL_NODE = new HiddenKey("AsyncCallNode");
+    public static final HiddenKey ASYNC_CONTEXT = new HiddenKey("AsyncContext");
+    public static final HiddenKey ASYNC_TARGET = new HiddenKey("AsyncTarget");
+    public static final HiddenKey ASYNC_GENERATOR = new HiddenKey("AsyncGenerator");
+    public static final HiddenKey ASYNC_CALL_NODE = new HiddenKey("AsyncCallNode");
 
     protected AbstractAwaitNode(JSContext context, int stateSlot, JavaScriptNode expression, JSReadFrameSlotNode readAsyncContextNode, JSReadFrameSlotNode readAsyncResultNode) {
         this.stateSlot = stateSlot;
@@ -128,7 +130,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         this.setAsyncTargetNode = PropertySetNode.createSetHidden(ASYNC_TARGET, context);
         this.setAsyncGeneratorNode = PropertySetNode.createSetHidden(ASYNC_GENERATOR, context);
 
-        if (context.isOptionAsyncStackTraces() && expression != null && expression.hasTag(StandardTags.CallTag.class)) {
+        if (context.isOptionAsyncStackTraces() && (expression == null || expression.hasTag(StandardTags.CallTag.class))) {
             this.setAsyncCallNode = PropertySetNode.createSetHidden(ASYNC_CALL_NODE, context);
         }
 
@@ -150,6 +152,11 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
 
     protected final Object suspendAwait(VirtualFrame frame, Object value) {
         Object[] initialState = (Object[]) readAsyncContextNode.execute(frame);
+        prepareAwait(frame, initialState, value);
+        throw YieldException.AWAIT_NULL; // value is ignored
+    }
+
+    protected final Object prepareAwait(VirtualFrame frame, Object[] initialState, Object value) {
         CallTarget resumeTarget = (CallTarget) initialState[AsyncRootNode.CALL_TARGET_INDEX];
         Object generatorOrCapability = initialState[AsyncRootNode.GENERATOR_OBJECT_OR_PROMISE_CAPABILITY_INDEX];
         MaterializedFrame asyncContext = (MaterializedFrame) initialState[AsyncRootNode.ASYNC_FRAME_INDEX];
@@ -165,20 +172,21 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         context.notifyPromiseHook(-1 /* parent info */, promise);
         PromiseCapabilityRecord throwawayCapability = newThrowawayCapability();
 
-        fillAsyncStackTrace(frame, onFulfilled, onRejected);
+        fillAsyncStackTrace(initialState, onFulfilled, onRejected);
 
         echoInput(frame, promise);
         performPromiseThenNode.execute(promise, onFulfilled, onRejected, throwawayCapability);
-        throw YieldException.AWAIT_NULL; // value is ignored
+
+        return generatorOrCapability;
     }
 
-    private void fillAsyncStackTrace(VirtualFrame frame, JSDynamicObject onFulfilled, JSDynamicObject onRejected) {
+    private void fillAsyncStackTrace(Object[] asyncContext, JSDynamicObject onFulfilled, JSDynamicObject onRejected) {
         if (setAsyncCallNode != null) {
-            setAsyncCallNode.setValue(onFulfilled, expression);
-            setAsyncCallNode.setValue(onRejected, expression);
+            Node asyncCallNode = expression == null ? this : expression;
+            setAsyncCallNode.setValue(onFulfilled, asyncCallNode);
+            setAsyncCallNode.setValue(onRejected, asyncCallNode);
         }
         if (context.isOptionAsyncStackTraces()) {
-            Object[] asyncContext = (Object[]) readAsyncContextNode.execute(frame);
             int asyncStackDepth = 0;
             if (CompilerDirectives.injectBranchProbability(CompilerDirectives.SLOWPATH_PROBABILITY,
                             asyncContext[AsyncRootNode.STACK_TRACE_INDEX] == null && (asyncStackDepth = context.getLanguage().getAsyncStackDepth()) > 0)) {
@@ -195,15 +203,20 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         boolean seenThis = false;
         for (TruffleStackTraceElement s : stackTrace) {
             RootNode rootNode = s.getTarget().getRootNode();
+            RootNode sourceRootNode = rootNode instanceof ContinuationRootNode continuationRootNode && continuationRootNode.getSourceRootNode() instanceof RootNode sourceRoot
+                            ? sourceRoot
+                            : rootNode;
             if (!seenThis) {
-                if (rootNode == callNode.getRootNode()) {
+                if (sourceRootNode == callNode.getRootNode()) {
                     seenThis = true;
                 }
                 continue;
             }
-            if (rootNode instanceof FunctionRootNode && ((FunctionRootNode) rootNode).getFunctionData().isAsync() && !((FunctionRootNode) rootNode).getFunctionData().isGenerator()) {
+            if (sourceRootNode instanceof FunctionRootNode functionRootNode && functionRootNode.getFunctionData().isAsync() && !functionRootNode.getFunctionData().isGenerator()) {
                 continue;
-            } else if (rootNode instanceof JavaScriptRootNode && (((JavaScriptRootNode) rootNode).isFunction() || ((JavaScriptRootNode) rootNode).isResumption())) {
+            } else if (sourceRootNode instanceof JSBytecodeRootNode bytecodeRootNode && bytecodeRootNode.getFunctionData().isAsync() && !bytecodeRootNode.getFunctionData().isGenerator()) {
+                continue;
+            } else if (sourceRootNode instanceof JavaScriptRootNode && (((JavaScriptRootNode) sourceRootNode).isFunction() || ((JavaScriptRootNode) sourceRootNode).isResumption())) {
                 filteredStackTrace.add(s);
             }
         }
@@ -279,6 +292,7 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         @Child private AwaitResumeNode awaitResumeNode;
 
         AwaitSettledRootNode(JSContext context, boolean rejected) {
+            super(context.getLanguage());
             this.valueNode = AccessIndexedArgumentNode.create(0);
             this.getAsyncTarget = PropertyGetNode.createGetHidden(ASYNC_TARGET, context);
             this.getAsyncContext = PropertyGetNode.createGetHidden(ASYNC_CONTEXT, context);
@@ -300,15 +314,30 @@ public abstract class AbstractAwaitNode extends JavaScriptNode implements Resuma
         public AsyncStackTraceInfo getAsyncStackTraceInfo(JSFunctionObject handlerFunction) {
             assert JSFunction.isJSFunction(handlerFunction) && ((RootCallTarget) JSFunction.getFunctionData(handlerFunction).getCallTarget()).getRootNode() == this;
             RootCallTarget asyncTarget = (RootCallTarget) JSObjectUtil.getHiddenProperty(handlerFunction, ASYNC_TARGET);
-            if (asyncTarget.getRootNode() instanceof AsyncRootNode) {
+            RootNode asyncRootNode = asyncTarget.getRootNode();
+            if (asyncRootNode instanceof AsyncRootNode || isBytecodeAsyncContinuation(asyncRootNode)) {
                 MaterializedFrame asyncContextFrame = (MaterializedFrame) JSObjectUtil.getHiddenProperty(handlerFunction, ASYNC_CONTEXT);
                 Node callNode = (Node) JSObjectUtil.getHiddenProperty(handlerFunction, AbstractAwaitNode.ASYNC_CALL_NODE);
                 TruffleStackTraceElement asyncStackTraceElement = TruffleStackTraceElement.create(callNode, asyncTarget, asyncContextFrame);
                 Object generatorOrPromiseCapability = JSObjectUtil.getHiddenProperty(handlerFunction, AbstractAwaitNode.ASYNC_GENERATOR);
-                JSDynamicObject asyncPromise = ((AsyncRootNode) asyncTarget.getRootNode()).getAsyncFunctionPromise(asyncContextFrame, generatorOrPromiseCapability);
+                JSDynamicObject asyncPromise;
+                if (asyncRootNode instanceof AsyncRootNode asyncRoot) {
+                    asyncPromise = asyncRoot.getAsyncFunctionPromise(asyncContextFrame, generatorOrPromiseCapability);
+                } else if (generatorOrPromiseCapability instanceof PromiseCapabilityRecord promiseCapability) {
+                    asyncPromise = promiseCapability.getPromise();
+                } else {
+                    asyncPromise = null;
+                }
                 return new AsyncStackTraceInfo(asyncPromise, asyncStackTraceElement);
             }
             return new AsyncStackTraceInfo();
+        }
+
+        private static boolean isBytecodeAsyncContinuation(RootNode rootNode) {
+            if (rootNode instanceof ContinuationRootNode continuationRootNode && continuationRootNode.getSourceRootNode() instanceof JSBytecodeRootNode bytecodeRootNode) {
+                return bytecodeRootNode.getFunctionData().isAsync() && !bytecodeRootNode.getFunctionData().isGenerator();
+            }
+            return false;
         }
     }
 

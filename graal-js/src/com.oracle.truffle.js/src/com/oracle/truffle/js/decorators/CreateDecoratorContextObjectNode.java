@@ -142,6 +142,18 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         return CreateDecoratorContextObjectNodeGen.create(context, member.isStatic(), member.isPrivate(), false);
     }
 
+    public static CreateDecoratorContextObjectNode createForPublicElement(JSContext context, boolean isStatic) {
+        return CreateDecoratorContextObjectNodeGen.create(context, isStatic, false, false);
+    }
+
+    /**
+     * Creates a context for a private element lowered directly to bytecode. Its private access
+     * closures capture the element record and constructor rather than lexical frame slots.
+     */
+    public static CreateDecoratorContextObjectNode createForPrivateElement(JSContext context, boolean isStatic) {
+        return CreateDecoratorContextObjectNodeGen.create(context, isStatic, true, false);
+    }
+
     public static CreateDecoratorContextObjectNode createForClass(JSContext context) {
         return CreateDecoratorContextObjectNodeGen.create(context, false, false, true);
     }

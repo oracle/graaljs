@@ -1,0 +1,13 @@
+#/*
+# * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+# * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+# *
+# * Licensed under the Universal Permissive License v 1.0 as shown at http://oss.oracle.com/licenses/upl.
+# */
+#
+>[0r] js --experimental-options --js.bci=true --engine.OSR=true --engine.OSRCompilationThreshold=2048 --engine.BackgroundCompilation=false --engine.CompilationFailureAction=ExitVM --engine.TraceCompilation=true ${TEST_DIR}/bci_osr_arguments.js
+opt done.*hotParameters.*<OSR@
+opt done.*hotRest.*<OSR@
+opt done.*hotForward.*<OSR@
+opt done.*hotFallback.*<OSR@
+OSR arguments OK

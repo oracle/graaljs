@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -131,7 +131,7 @@ public class TemporalNowBuiltins extends JSBuiltinsContainer.SwitchEnum<Temporal
 
         @Specialization
         public TruffleString timeZoneId() {
-            return TemporalUtil.systemTimeZoneIdentifier(getRealm());
+            return TemporalUtil.systemTimeZoneIdentifier(getRealm(), getContext().getLanguageOptions().zoneRulesBasedTimeZones());
         }
     }
 
@@ -158,7 +158,7 @@ public class TemporalNowBuiltins extends JSBuiltinsContainer.SwitchEnum<Temporal
                         @Cached ToTemporalTimeZoneIdentifierNode toTemporalIdentifier,
                         @Cached InlinedBranchProfile errorBranch) {
             JSRealm realm = getRealm();
-            JSTemporalDateTimeRecord isoDateTime = TemporalUtil.systemDateTime(realm, temporalTimeZoneLike, toTemporalIdentifier);
+            JSTemporalDateTimeRecord isoDateTime = TemporalUtil.systemDateTime(realm, temporalTimeZoneLike, toTemporalIdentifier, getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             return JSTemporalPlainDateTime.create(getContext(), realm,
                             isoDateTime.getYear(), isoDateTime.getMonth(), isoDateTime.getDay(),
                             isoDateTime.getHour(), isoDateTime.getMinute(), isoDateTime.getSecond(),
@@ -179,7 +179,7 @@ public class TemporalNowBuiltins extends JSBuiltinsContainer.SwitchEnum<Temporal
             JSRealm realm = getRealm();
             TruffleString timeZone;
             if (temporalTimeZoneLike == Undefined.instance) {
-                timeZone = TemporalUtil.systemTimeZoneIdentifier(realm);
+                timeZone = TemporalUtil.systemTimeZoneIdentifier(realm, getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             } else {
                 timeZone = toTemporalIdentifier.execute(temporalTimeZoneLike);
             }
@@ -199,7 +199,7 @@ public class TemporalNowBuiltins extends JSBuiltinsContainer.SwitchEnum<Temporal
                         @Cached ToTemporalTimeZoneIdentifierNode toTemporalIdentifier,
                         @Cached InlinedBranchProfile errorBranch) {
             JSRealm realm = getRealm();
-            JSTemporalDateTimeRecord isoDateTime = TemporalUtil.systemDateTime(realm, temporalTimeZoneLike, toTemporalIdentifier);
+            JSTemporalDateTimeRecord isoDateTime = TemporalUtil.systemDateTime(realm, temporalTimeZoneLike, toTemporalIdentifier, getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             return JSTemporalPlainDate.create(getContext(), realm,
                             isoDateTime.getYear(), isoDateTime.getMonth(), isoDateTime.getDay(),
                             TemporalConstants.ISO8601, this, errorBranch);
@@ -217,7 +217,7 @@ public class TemporalNowBuiltins extends JSBuiltinsContainer.SwitchEnum<Temporal
                         @Cached ToTemporalTimeZoneIdentifierNode toTemporalIdentifier,
                         @Cached InlinedBranchProfile errorBranch) {
             JSRealm realm = getRealm();
-            JSTemporalDateTimeRecord isoDateTime = TemporalUtil.systemDateTime(realm, temporalTimeZoneLike, toTemporalIdentifier);
+            JSTemporalDateTimeRecord isoDateTime = TemporalUtil.systemDateTime(realm, temporalTimeZoneLike, toTemporalIdentifier, getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             return JSTemporalPlainTime.create(getContext(), realm,
                             isoDateTime.getHour(), isoDateTime.getMinute(), isoDateTime.getSecond(),
                             isoDateTime.getMillisecond(), isoDateTime.getMicrosecond(), isoDateTime.getNanosecond(),

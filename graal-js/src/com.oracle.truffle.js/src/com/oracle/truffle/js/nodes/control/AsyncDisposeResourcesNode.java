@@ -40,6 +40,7 @@
  */
 package com.oracle.truffle.js.nodes.control;
 
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -68,7 +69,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
     private static final HiddenKey ASYNC_DISPOSE_STATE_ID = new HiddenKey("AsyncDisposeState");
     private static final HiddenKey PROMISE_CAPABILITY_ID = new HiddenKey("PromiseCapability");
 
-    static final class AsyncDisposeState {
+    public static final class AsyncDisposeState {
         private final DisposeCapability capability;
         private Object errorObject;
         private boolean needsAwait;
@@ -97,11 +98,12 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
         this.setPromiseCapability = PropertySetNode.createSetHidden(PROMISE_CAPABILITY_ID, context);
     }
 
+    @NeverDefault
     public static AsyncDisposeResourcesNode create(JSContext context) {
         return new AsyncDisposeResourcesNode(context);
     }
 
-    static AsyncDisposeState createState(DisposeCapability capability, Object currentError) {
+    public static AsyncDisposeState createState(DisposeCapability capability, Object currentError) {
         return new AsyncDisposeState(capability, currentError);
     }
 
@@ -109,7 +111,7 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
      * Disposes resources synchronously until either disposal is complete or a value must be
      * awaited. Returns {@code null} when disposal is complete, otherwise the value to await.
      */
-    Object disposeUntilAwait(AsyncDisposeState state) {
+    public Object disposeUntilAwait(AsyncDisposeState state) {
         DisposeCapability capability = state.capability;
         Object errorObject = state.errorObject;
         boolean needsAwait = state.needsAwait;
@@ -153,11 +155,11 @@ public final class AsyncDisposeResourcesNode extends AbstractDisposeResourcesNod
         return promiseOrValue;
     }
 
-    void rejectAwait(AsyncDisposeState state, Object reason) {
+    public void rejectAwait(AsyncDisposeState state, Object reason) {
         state.errorObject = combineDisposeErrors(reason, state.errorObject);
     }
 
-    void complete(AsyncDisposeState state) {
+    public void complete(AsyncDisposeState state) {
         if (state.errorObject != null) {
             throwError(state.errorObject);
         }

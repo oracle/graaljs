@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -52,6 +52,14 @@ import com.oracle.truffle.js.runtime.Errors;
 public abstract class JSTargetableNode extends JavaScriptNode {
 
     public abstract Object executeWithTarget(VirtualFrame frame, Object target);
+
+    /**
+     * Reads from an evaluated target with a distinct receiver, as required by super property calls.
+     * Nodes that do not use the receiver retain their ordinary targetable execution.
+     */
+    public Object executeWithTarget(VirtualFrame frame, Object target, @SuppressWarnings("unused") Object receiver) {
+        return executeWithTarget(frame, target);
+    }
 
     /* Used evaluateTarget instead of executeTarget to avoid confusion of the DSL. */
     public Object evaluateTarget(VirtualFrame frame) {

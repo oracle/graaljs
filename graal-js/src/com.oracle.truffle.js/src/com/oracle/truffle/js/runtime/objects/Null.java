@@ -54,7 +54,7 @@ public final class Null {
 
     public static final JSClass NULL_CLASS = NullClass.INSTANCE;
     static final Shape SHAPE = JSShape.makeStaticRoot(Null.NULL_CLASS);
-    public static final JSDynamicObject instance = new Nullish();
+    public static final Nullish instance = new Nullish();
 
     private Null() {
     }

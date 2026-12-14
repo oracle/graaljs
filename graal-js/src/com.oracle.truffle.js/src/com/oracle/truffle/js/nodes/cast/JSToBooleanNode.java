@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,6 +41,8 @@
 package com.oracle.truffle.js.nodes.cast;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.GenerateInline;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -62,6 +64,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 /**
  * @see JSToBooleanUnaryNode
  */
+@OperationProxy.Proxyable
 @GenerateInline
 @GenerateUncached
 @ImportStatic({JSConfig.class})
@@ -87,58 +90,59 @@ public abstract class JSToBooleanNode extends JavaScriptBaseNode {
     }
 
     @Specialization
-    protected static boolean doBoolean(boolean value) {
+    public static boolean doBoolean(boolean value) {
         return value;
     }
 
     @Specialization(guards = "isJSNull(value)")
-    protected static boolean doNull(@SuppressWarnings("unused") Object value) {
+    public static boolean doNull(@SuppressWarnings("unused") Object value) {
         return false;
     }
 
     @Specialization(guards = "isUndefined(value)")
-    protected static boolean doUndefined(@SuppressWarnings("unused") Object value) {
+    public static boolean doUndefined(@SuppressWarnings("unused") Object value) {
         return false;
     }
 
     @Specialization
-    protected static boolean doInt(int value) {
+    public static boolean doInt(int value) {
         return value != 0;
     }
 
     @Specialization
-    protected static boolean doLong(long value) {
+    public static boolean doLong(long value) {
         return value != 0L;
     }
 
     @Specialization
-    protected static boolean doDouble(double value) {
+    public static boolean doDouble(double value) {
         return value != 0.0 && !Double.isNaN(value);
     }
 
     @Specialization
-    protected static boolean doBigInt(BigInt value) {
+    public static boolean doBigInt(BigInt value) {
         return value.compareTo(BigInt.ZERO) != 0;
     }
 
     @Specialization
-    protected static boolean doString(TruffleString value) {
+    public static boolean doString(TruffleString value) {
         return Strings.length(value) != 0;
     }
 
     @Specialization
-    protected static boolean doJSObject(@SuppressWarnings("unused") JSObject value) {
+    public static boolean doJSObject(@SuppressWarnings("unused") JSObject value) {
         return true;
     }
 
     @Specialization
-    protected static boolean doSymbol(@SuppressWarnings("unused") Symbol value) {
+    public static boolean doSymbol(@SuppressWarnings("unused") Symbol value) {
         return true;
     }
 
     @InliningCutoff
     @Specialization(guards = "isForeignObject(value)", limit = "InteropLibraryLimit")
-    protected final boolean doForeignObject(Object value,
+    public static boolean doForeignObject(Object value,
+                    @Bind Node node,
                     @CachedLibrary("value") InteropLibrary interop) {
         if (interop.isNull(value)) {
             return false;
@@ -159,7 +163,7 @@ public abstract class JSToBooleanNode extends JavaScriptBaseNode {
                 }
             }
         } catch (UnsupportedMessageException e) {
-            throw Errors.createTypeErrorUnboxException(value, e, this);
+            throw Errors.createTypeErrorUnboxException(value, e, node);
         }
         return true; // cf. doObject()
     }

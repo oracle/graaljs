@@ -45,6 +45,8 @@ import java.util.Set;
 import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
+import com.oracle.truffle.api.bytecode.OperationProxy;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Fallback;
@@ -54,6 +56,7 @@ import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
@@ -70,6 +73,7 @@ import com.oracle.truffle.js.runtime.objects.ExportResolution;
  * Reads the value of a resolved import binding from a resolved binding record (module, binding
  * name) returned by ResolveExport. Specializes on the imported module's FrameDescriptor.
  */
+@OperationProxy.Proxyable
 @ImportStatic(Strings.class)
 public abstract class ReadImportBindingNode extends JavaScriptNode {
 
@@ -92,7 +96,7 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
     @Specialization(guards = {"!resolution.isNamespace()", "!resolution.isDeferredNamespace()", "!resolution.isSource()",
                     "frameDescriptor == resolution.getModule().getFrameDescriptor()",
                     "equals(equalNode, bindingName, resolution.getBindingName())"}, limit = "1")
-    static Object doCached(ExportResolution.Resolved resolution,
+    public static Object doCached(ExportResolution.Resolved resolution,
                     @Cached("resolution.getModule().getFrameDescriptor()") @SuppressWarnings("unused") FrameDescriptor frameDescriptor,
                     @Cached("resolution.getBindingName()") @SuppressWarnings("unused") TruffleString bindingName,
                     @Cached("create(frameDescriptor, findImportedSlotIndex(bindingName, resolution.getModule()))") JSReadFrameSlotNode readFrameSlot,
@@ -107,7 +111,8 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
 
     @TruffleBoundary
     @Specialization(guards = {"!resolution.isNamespace()", "!resolution.isDeferredNamespace()", "!resolution.isSource()"}, replaces = {"doCached"})
-    final Object doUncached(ExportResolution.Resolved resolution) {
+    public static Object doUncached(ExportResolution.Resolved resolution,
+                    @Bind Node node) {
         AbstractModuleRecord module = resolution.getModule();
         assert !(module instanceof CyclicModuleRecord cyclicModule) || cyclicModule.isLinked() : module;
         TruffleString bindingName = resolution.getBindingName();
@@ -117,19 +122,20 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
         MaterializedFrame environment = JSFrameUtil.castMaterializedFrame(module.getEnvironment());
         if (hasTemporalDeadZone && environment.getTag(slotIndex) == FrameSlotKind.Illegal.tag) {
             // Uninitialized binding
-            throw Errors.createReferenceErrorNotDefined(bindingName, this);
+            throw Errors.createReferenceErrorNotDefined(bindingName, node);
         }
         Object value = environment.getValue(slotIndex);
         assert value != null;
         return value;
     }
 
-    static int findImportedSlotIndex(TruffleString bindingName, AbstractModuleRecord module) {
+    public static int findImportedSlotIndex(TruffleString bindingName, AbstractModuleRecord module) {
         return JSFrameUtil.findRequiredFrameSlotIndex(module.getFrameDescriptor(), bindingName);
     }
 
     @Specialization(guards = {"resolution.isNamespace() || resolution.isDeferredNamespace()"})
-    final Object doGetNamespace(ExportResolution.Resolved resolution,
+    public static Object doGetNamespace(ExportResolution.Resolved resolution,
+                    @Bind Node node,
                     @Cached InlinedBranchProfile slowPath) {
         AbstractModuleRecord module = resolution.getModule();
         ImportPhase phase = resolution.isDeferredNamespace() ? ImportPhase.Defer : ImportPhase.Evaluation;
@@ -138,23 +144,23 @@ public abstract class ReadImportBindingNode extends JavaScriptNode {
         if (CompilerDirectives.injectBranchProbability(CompilerDirectives.FASTPATH_PROBABILITY, namespace != null)) {
             return namespace;
         } else {
-            slowPath.enter(this);
+            slowPath.enter(node);
             return module.getModuleNamespace(phase);
         }
     }
 
     @Specialization(guards = {"resolution.isSource()"})
-    static Object doSource(ExportResolution.Resolved resolution) {
+    public static Object doSource(ExportResolution.Resolved resolution) {
         return resolution.getModule().getModuleSource();
     }
 
     @Specialization
-    static Object doNamespace(JSModuleNamespaceObject namespace) {
+    public static Object doNamespace(JSModuleNamespaceObject namespace) {
         return namespace;
     }
 
     @Fallback
-    static Object doUnresolved(@SuppressWarnings("unused") Object uninitialized) {
+    public static Object doUnresolved(@SuppressWarnings("unused") Object uninitialized) {
         // Note: Should not reach here normally; this is just a safeguard in case the scope is
         // intercepted before all imports are resolved and the environment is fully initialized.
         throw Errors.createReferenceError("Unresolved import");

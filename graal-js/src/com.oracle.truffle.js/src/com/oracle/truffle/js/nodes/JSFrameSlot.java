@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
+import com.oracle.truffle.api.bytecode.BytecodeLocal;
 import com.oracle.truffle.api.frame.FrameDescriptor;
 import com.oracle.truffle.api.frame.FrameSlotKind;
 import com.oracle.truffle.api.strings.TruffleString;
@@ -62,6 +63,8 @@ public final class JSFrameSlot {
 
     private boolean hasBeenDeclared;
     private int mappedParameterIndex = -1;
+
+    private BytecodeLocal bytecodeLocal;
 
     public JSFrameSlot(int index, Object identifier, int flags, FrameSlotKind kind) {
         this.index = index;
@@ -159,6 +162,19 @@ public final class JSFrameSlot {
 
     public void setMappedParameterIndex(int mappedParameterIndex) {
         this.mappedParameterIndex = mappedParameterIndex;
+    }
+
+    public BytecodeLocal getBytecodeLocal() {
+        assert bytecodeLocal != null : this;
+        return bytecodeLocal;
+    }
+
+    public void setBytecodeLocal(BytecodeLocal bytecodeLocal) {
+        if (this.bytecodeLocal != null) {
+            // Bytecode reparses recreate local handles, but their physical frame offsets are stable.
+            assert this.bytecodeLocal.getLocalOffset() == bytecodeLocal.getLocalOffset() : this;
+        }
+        this.bytecodeLocal = bytecodeLocal;
     }
 
     /**

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -272,6 +272,42 @@ public class TestScope {
             });
         }
         assertEquals("30", tester.expectDone());
+    }
+
+    @Test
+    public void testNestedMixedBlockScopes() {
+        Source function = Source.newBuilder("js", """
+                        function main() {
+                          let read;
+                          {
+                            let value = 'outer';
+                            read = () => value;
+                            {
+                              let value = 'inner';
+                              debugger;
+                            }
+                            debugger;
+                          }
+                        }
+                        main();
+                        """, "function.js").buildLiteral();
+        try (DebuggerSession session = tester.startSession()) {
+            tester.startEval(function);
+
+            tester.expectSuspended((SuspendedEvent event) -> {
+                DebugScope inner = event.getTopStackFrame().getScope();
+                assertEquals("inner", inner.getDeclaredValue("value").toDisplayString());
+                DebugScope outer = inner.getParent();
+                assertEquals("outer", outer.getDeclaredValue("value").toDisplayString());
+                event.prepareContinue();
+            });
+            tester.expectSuspended((SuspendedEvent event) -> {
+                DebugScope outer = event.getTopStackFrame().getScope();
+                assertEquals("outer", outer.getDeclaredValue("value").toDisplayString());
+                event.prepareContinue();
+            });
+        }
+        tester.expectDone();
     }
 
     @Test
@@ -1076,7 +1112,9 @@ public class TestScope {
             tester.startEval(module1);
 
             tester.expectSuspended((SuspendedEvent event) -> {
-                checkScope(event, ":module:eval", 3, "B(A())", new String[]{
+                String frameName = event.getTopStackFrame().getName();
+                assertTrue(frameName, frameName.equals(":module") || frameName.equals(":module:eval"));
+                checkScope(event, frameName, 3, "B(A())", new String[]{
                                 "A", "function A() { return 42; }",
                                 "B", "function B(a) {\nreturn a + 43;\n}",
                                 "ns", IGNORE_VALUE});

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -43,6 +43,7 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.NeverDefault;
@@ -70,6 +71,7 @@ import com.oracle.truffle.js.runtime.Symbol;
  * {@link JSEqualNode} for optimizing {@code a == undefined;} and {@code a == null;}
  *
  */
+@OperationProxy.Proxyable
 @ImportStatic({CompilerDirectives.class, JSConfig.class})
 public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
 
@@ -110,51 +112,51 @@ public abstract class JSIsNullOrUndefinedNode extends JSUnaryNode {
     }
 
     @Specialization(guards = "isJSNull(operand)")
-    protected static boolean doNull(@SuppressWarnings("unused") Object operand) {
+    public static boolean doNull(@SuppressWarnings("unused") Object operand) {
         return true;
     }
 
     @Specialization(guards = "isUndefined(operand)")
-    protected static boolean doUndefined(@SuppressWarnings("unused") Object operand) {
+    public static boolean doUndefined(@SuppressWarnings("unused") Object operand) {
         return true;
     }
 
     @Specialization
-    protected static boolean doSymbol(@SuppressWarnings("unused") Symbol operand) {
+    public static boolean doSymbol(@SuppressWarnings("unused") Symbol operand) {
         return false;
     }
 
     @Specialization
-    protected static boolean doTString(@SuppressWarnings("unused") TruffleString operand) {
+    public static boolean doTString(@SuppressWarnings("unused") TruffleString operand) {
         return false;
     }
 
     @Specialization
-    protected static boolean doSafeInteger(@SuppressWarnings("unused") SafeInteger operand) {
+    public static boolean doSafeInteger(@SuppressWarnings("unused") SafeInteger operand) {
         return false;
     }
 
     @Specialization
-    protected static boolean doBigInt(@SuppressWarnings("unused") BigInt operand) {
+    public static boolean doBigInt(@SuppressWarnings("unused") BigInt operand) {
         return false;
     }
 
     @SuppressWarnings("unused")
     @Specialization(guards = {"cachedClass != null", "isExact(object, cachedClass)"}, limit = "1")
-    protected static boolean doJSObjectCached(Object object,
+    public static boolean doJSObjectCached(Object object,
                     @Cached(value = "getClassIfJSObject(object)") Class<?> cachedClass) {
         assert !JSGuards.isNullOrUndefined(object);
         return false;
     }
 
     @Specialization(guards = {"isJSObject(object)"}, replaces = {"doJSObjectCached"})
-    protected static boolean doJSObject(Object object) {
+    public static boolean doJSObject(Object object) {
         assert !JSGuards.isNullOrUndefined(object);
         return false;
     }
 
     @Specialization(guards = {"!isJSDynamicObject(operand)"}, limit = "InteropLibraryLimit")
-    protected boolean doJSValueOrForeign(Object operand,
+    public static boolean doJSValueOrForeign(Object operand,
                     @CachedLibrary("operand") InteropLibrary interop) {
         assert JSRuntime.isJSPrimitive(operand) || JSGuards.isForeignObjectOrNumber(operand) : operand;
         return interop.isNull(operand);

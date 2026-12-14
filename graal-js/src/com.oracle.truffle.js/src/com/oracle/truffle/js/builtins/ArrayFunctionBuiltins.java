@@ -579,7 +579,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                     var promiseCapability = args.promiseCapability;
                     Object error = valueNode.execute(frame);
                     callReject(promiseCapability, error);
-                    return promiseCapability.getPromise();
+                    return Undefined.instance;
                 }
             }
         }
@@ -663,7 +663,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                         callReject(promiseCapability, error);
                     }
                 }
-                return promiseCapability.getPromise();
+                return Undefined.instance;
             }
 
             @Override
@@ -699,7 +699,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                     var promiseCapability = args.promiseCapability;
                     Object error = valueNode.execute(frame);
                     closeNode.executeAbruptReject(args.iterator.getIterator(), error, promiseCapability);
-                    return promiseCapability.getPromise();
+                    return Undefined.instance;
                 }
             }
         }
@@ -754,7 +754,7 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                     Object error = getErrorObject(e);
                     callReject(promiseCapability, error);
                 }
-                return promiseCapability.getPromise();
+                return Undefined.instance;
             }
 
             @Override

@@ -104,3 +104,22 @@ with (receiver) {
         assertSame('local', invoke('local'));
     }
 })();
+
+(function() {
+    const local = 42;
+    assertSame(undefined, eval());
+    assertSame(local, eval('local', ...[], ...[1, 2]));
+
+    const log = [];
+    function* values() {
+        log.push('iterate');
+        yield 2;
+        yield 3;
+    }
+    const scope = {eval(...args) { assertSame(scope, this); return args; }};
+    with (scope) {
+        const args = eval((log.push('first'), 1), ...values(), ...(log.push('last'), [4]));
+        assertSameContent([1, 2, 3, 4], args);
+        assertSameContent(['first', 'iterate', 'last'], log);
+    }
+})();

@@ -66,6 +66,7 @@ import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives.CompilationFinal;
 import com.oracle.truffle.api.Option;
 import com.oracle.truffle.api.TruffleOptionDescriptors;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.js.builtins.CryptoBuiltins;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.util.UTS35Validator;
@@ -489,7 +490,7 @@ public final class JSContextOptions {
 
     public static final String LOCALE_NAME = JS_OPTION_PREFIX + "locale";
     @Option(name = LOCALE_NAME, category = OptionCategory.EXPERT, stability = OptionStability.STABLE, sandbox = SandboxPolicy.UNTRUSTED, usageSyntax = "<locale>", //
-                    help = "Set the default locale (Unicode BCP 47 locale identifier) to be used for locale-sensitive operations. If empty, Locale.getDefault() will be used.") //
+                    help = "Set the default locale (Unicode BCP 47 locale identifier) to be used for locale-sensitive operations. If empty, en-US is used with CONSTRAINED or stricter sandbox policies, and Locale.getDefault() is used otherwise.") //
     public static final OptionKey<String> LOCALE = new OptionKey<>("", new OptionType<>("Locale", new Function<>() {
         @Override
         public String apply(String tag) {
@@ -500,6 +501,7 @@ public final class JSContextOptions {
             }
         }
     }));
+    @CompilationFinal private String locale;
 
     public static final String FUNCTION_CONSTRUCTOR_CACHE_SIZE_NAME = JS_OPTION_PREFIX + "function-constructor-cache-size";
     @Option(name = FUNCTION_CONSTRUCTOR_CACHE_SIZE_NAME, category = OptionCategory.EXPERT, usageSyntax = "<int>", help = "Maximum size of the parsing cache used by the Function constructor to avoid re-parsing known sources.") //
@@ -791,6 +793,11 @@ public final class JSContextOptions {
     public static final OptionKey<Boolean> TEXT_ENCODING = new OptionKey<>(false);
     @CompilationFinal private boolean textEncoding;
 
+    public static final String USE_BCI_NAME = JS_OPTION_PREFIX + "bci";
+    @Option(name = USE_BCI_NAME, category = OptionCategory.EXPERT, help = "Use Bytecode Interpreter (false, true, default, with_source, complete)") //
+    public static final OptionKey<String> USE_BCI = new OptionKey<>("false");
+    @CompilationFinal private BytecodeConfig bytecodeConfig;
+
     private static OptionType<Integer> integerRange(int min, int max) {
         return new OptionType<>("Integer", sv -> {
             try {
@@ -857,6 +864,10 @@ public final class JSContextOptions {
         this.zoneRulesBasedTimeZones = readBooleanOption(ZONE_RULES_BASED_TIME_ZONES);
         this.timerResolution = optionValues.hasBeenSet(TIMER_RESOLUTION) ? readLongOption(TIMER_RESOLUTION)
                         : sandboxPolicy.isStricterOrEqual(SandboxPolicy.UNTRUSTED) ? TimeUnit.SECONDS.toNanos(1) : TIMER_RESOLUTION.getDefaultValue();
+        this.locale = LOCALE.getValue(optionValues);
+        if (locale.isEmpty() && sandboxPolicy.isStricterOrEqual(SandboxPolicy.CONSTRAINED)) {
+            this.locale = "en-US";
+        }
         this.agentCanBlock = readBooleanOption(AGENT_CAN_BLOCK);
         this.awaitOptimization = readBooleanOption(AWAIT_OPTIMIZATION);
         this.allowEval = readBooleanOption(ALLOW_EVAL) && !readBooleanOption(DISABLE_EVAL);
@@ -924,6 +935,13 @@ public final class JSContextOptions {
         this.errorStackAccessor = readBooleanOption(ERROR_STACK_ACCESSOR);
         this.worker = WORKER.hasBeenSet(optionValues) ? readBooleanOption(WORKER) : testV8Mode;
         this.textEncoding = readBooleanOption(TEXT_ENCODING);
+        this.bytecodeConfig = (switch (USE_BCI.getValue(optionValues).toLowerCase(Locale.ROOT)) {
+            case "default" -> BytecodeConfig.DEFAULT;
+            case "with_source", "true" -> BytecodeConfig.WITH_SOURCE;
+            case "complete" -> BytecodeConfig.COMPLETE;
+            case "false", "" -> null;
+            default -> throw new IllegalArgumentException("Unexpected value: " + USE_BCI.getValue(optionValues));
+        });
     }
 
     private UnhandledRejectionsTrackingMode readUnhandledRejectionsMode() {
@@ -1218,7 +1236,7 @@ public final class JSContextOptions {
     }
 
     public String getLocale() {
-        return LOCALE.getValue(optionValues);
+        return locale;
     }
 
     public String getCharset() {
@@ -1442,6 +1460,10 @@ public final class JSContextOptions {
 
     public short getFrequencyBasedPropertyCacheLimit() {
         return frequencyBasedPropertyCacheLimit;
+    }
+
+    public BytecodeConfig getBytecodeConfig() {
+        return bytecodeConfig;
     }
 
     public boolean isTextEncoding() {

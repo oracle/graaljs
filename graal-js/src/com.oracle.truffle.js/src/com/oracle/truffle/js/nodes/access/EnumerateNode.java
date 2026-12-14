@@ -98,10 +98,12 @@ public abstract class EnumerateNode extends JavaScriptNode {
         this.targetNode = targetNode;
     }
 
+    @NeverDefault
     public static EnumerateNode create(JSContext context, JavaScriptNode target, boolean values) {
         return EnumerateNodeGen.create(context, values, false, target);
     }
 
+    @NeverDefault
     public static EnumerateNode create(JSContext context, boolean values, boolean requireIterable) {
         return EnumerateNodeGen.create(context, values, requireIterable, null);
     }

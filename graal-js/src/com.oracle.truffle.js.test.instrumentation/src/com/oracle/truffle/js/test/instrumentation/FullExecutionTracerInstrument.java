@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -136,14 +136,14 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
                     @Override
                     protected void onInputValue(VirtualFrame frame, EventContext i, int inputIndex, Object inputValue) {
                         String format = String.format("%-7s|tag: %-20s @ %-20s|val: %-25s|from: %-20s", "IN " + (1 + inputIndex) + "/" + getInputCount(),
-                                        FineGrainedAccessTest.getTagNames((JavaScriptNode) c.getInstrumentedNode()),
+                                        FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), getValueDescription(inputValue), i.getInstrumentedNode().getClass().getSimpleName());
                         log(format);
                     }
 
                     @Override
                     public void onEnter(VirtualFrame frame) {
-                        String format = String.format("%-7s|tag: %-20s @ %-20s |attr: %-20s", "ENTER", FineGrainedAccessTest.getTagNames((JavaScriptNode) c.getInstrumentedNode()),
+                        String format = String.format("%-7s|tag: %-20s @ %-20s |attr: %-20s", "ENTER", FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), getAttributesDescription(c));
                         log(format);
                         depth++;
@@ -152,7 +152,7 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
                     @Override
                     protected void onReturnValue(VirtualFrame frame, Object result) {
                         depth--;
-                        String format = String.format("%-7s|tag: %-20s @ %-20s |rval: %-20s |attr: %-20s", "RETURN", FineGrainedAccessTest.getTagNames((JavaScriptNode) c.getInstrumentedNode()),
+                        String format = String.format("%-7s|tag: %-20s @ %-20s |rval: %-20s |attr: %-20s", "RETURN", FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), result, getAttributesDescription(c));
                         log(format);
                     }
@@ -160,7 +160,7 @@ public class FullExecutionTracerInstrument extends TruffleInstrument {
                     @Override
                     protected void onReturnExceptional(VirtualFrame frame, Throwable exception) {
                         depth--;
-                        String format = String.format("%-7s|tag: %-20s @ %-20s |rval: %-20s |attr: %-20s", "RET-EXC", FineGrainedAccessTest.getTagNames((JavaScriptNode) c.getInstrumentedNode()),
+                        String format = String.format("%-7s|tag: %-20s @ %-20s |rval: %-20s |attr: %-20s", "RET-EXC", FineGrainedAccessTest.getTagNames(c.getInstrumentedNode()),
                                         c.getInstrumentedNode().getClass().getSimpleName(), exception.getClass().getSimpleName(), getAttributesDescription(c));
                         log(format);
                     }

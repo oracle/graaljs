@@ -58,6 +58,7 @@ import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
 import com.oracle.truffle.js.runtime.builtins.JSArray;
+import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
 import com.oracle.truffle.js.runtime.builtins.intl.JSIntl;
 import com.oracle.truffle.js.runtime.util.IntlUtil;
 
@@ -148,7 +149,7 @@ public final class IntlBuiltins extends JSBuiltinsContainer.SwitchEnum<IntlBuilt
             } else if (Strings.equals(IntlUtil.KEY_NUMBERING_SYSTEM, key)) {
                 list = IntlUtil.availableNumberingSystems(getContext());
             } else if (Strings.equals(IntlUtil.KEY_TIME_ZONE, key)) {
-                list = IntlUtil.availableTimeZones();
+                list = JSDateTimeFormat.getAvailablePrimaryTimeZoneIdentifiers(getContext().getLanguageOptions().zoneRulesBasedTimeZones());
             } else if (Strings.equals(IntlUtil.KEY_UNIT, key)) {
                 list = IntlUtil.availableUnits();
             } else {

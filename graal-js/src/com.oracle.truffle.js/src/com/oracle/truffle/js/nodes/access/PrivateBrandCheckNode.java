@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -45,6 +45,7 @@ import java.util.Set;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Fallback;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.object.DynamicObject;
@@ -64,9 +65,14 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * <li>static private methods: the object needs to be {@code ==} the constructor.
  * </ul>
  */
-public abstract class PrivateBrandCheckNode extends JSTargetableNode {
+public abstract class PrivateBrandCheckNode extends JavaScriptNode {
     @Child @Executed protected JavaScriptNode targetNode;
     @Child @Executed protected JavaScriptNode brandNode;
+
+    @NeverDefault
+    public static PrivateBrandCheckNode create() {
+        return create(null, null);
+    }
 
     public static PrivateBrandCheckNode create(JavaScriptNode targetNode, JavaScriptNode brandNode) {
         return PrivateBrandCheckNodeGen.create(targetNode, brandNode);
@@ -76,6 +82,8 @@ public abstract class PrivateBrandCheckNode extends JSTargetableNode {
         this.targetNode = targetNode;
         this.brandNode = brandNode;
     }
+
+    public abstract Object executeEvaluated(Object target, Object brand);
 
     @Specialization
     Object doInstance(JSObject target, HiddenKey brandKey,
@@ -100,11 +108,6 @@ public abstract class PrivateBrandCheckNode extends JSTargetableNode {
     Object denied(@SuppressWarnings("unused") Object target, @SuppressWarnings("unused") Object brand) {
         // PrivateFieldGet/PrivateFieldSet will throw the TypeError.
         return Undefined.instance;
-    }
-
-    @Override
-    public final JavaScriptNode getTarget() {
-        return targetNode;
     }
 
     @Override

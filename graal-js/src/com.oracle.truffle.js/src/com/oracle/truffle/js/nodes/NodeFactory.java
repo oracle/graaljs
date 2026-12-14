@@ -87,7 +87,6 @@ import com.oracle.truffle.js.nodes.access.IteratorCompleteUnaryNode;
 import com.oracle.truffle.js.nodes.access.IteratorGetNextValueNode;
 import com.oracle.truffle.js.nodes.access.IteratorIsDoneNode;
 import com.oracle.truffle.js.nodes.access.IteratorNextUnaryNode;
-import com.oracle.truffle.js.nodes.access.IteratorSetDoneNode;
 import com.oracle.truffle.js.nodes.access.IteratorToArrayNode;
 import com.oracle.truffle.js.nodes.access.IteratorValueNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
@@ -406,7 +405,7 @@ public class NodeFactory {
             case INSTANCEOF:
                 return InstanceofNode.create(context, left, right);
             case IN:
-                return InNode.create(context, left, right);
+                return InNode.create(left, right);
             case DUAL:
                 return DualNode.create(left, right);
             case INCREMENT:
@@ -1161,10 +1160,6 @@ public class NodeFactory {
 
     public JavaScriptNode createIteratorGetNextValue(JSContext context, JavaScriptNode iterator, JavaScriptNode doneNode, boolean setDoneOnError, boolean readValue) {
         return IteratorGetNextValueNode.create(context, iterator, doneNode, setDoneOnError, readValue);
-    }
-
-    public JavaScriptNode createIteratorSetDone(JavaScriptNode iterator, JavaScriptNode isDone) {
-        return IteratorSetDoneNode.create(iterator, isDone);
     }
 
     public JavaScriptNode createIteratorIsDone(JavaScriptNode iterator) {

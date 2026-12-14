@@ -43,7 +43,10 @@ package com.oracle.truffle.js.nodes.unary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Cached;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.NodeInfo;
@@ -58,6 +61,7 @@ import com.oracle.truffle.js.runtime.SafeInteger;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSOverloadedOperatorsObject;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "~")
 public abstract class JSComplementNode extends JSUnaryNode {
 
@@ -81,45 +85,47 @@ public abstract class JSComplementNode extends JSUnaryNode {
     public abstract Object execute(Object value);
 
     @Specialization
-    protected int doInteger(int a) {
+    @ForceQuickening
+    public static int doInteger(int a) {
         return ~a;
     }
 
     @Specialization
-    protected int doSafeInteger(SafeInteger a) {
+    public static int doSafeInteger(SafeInteger a) {
         return ~a.intValue();
     }
 
     @Specialization
-    protected int doDouble(double a,
+    public static int doDouble(double a,
                     @Cached JSToInt32Node toInt32Node) {
         return doInteger(toInt32Node.executeInt(a));
     }
 
     @Specialization
-    protected BigInt doBigInt(BigInt a) {
+    public static BigInt doBigInt(BigInt a) {
         return a.not();
     }
 
     @InliningCutoff
     @Specialization
-    protected Object doOverloaded(JSOverloadedOperatorsObject a,
+    public static Object doOverloaded(JSOverloadedOperatorsObject a,
                     @Cached("create(getOverloadedOperatorName())") JSOverloadedUnaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_TILDE;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(value)"}, replaces = {"doInteger", "doSafeInteger", "doDouble", "doBigInt"})
-    protected Object doGeneric(Object value, @Cached JSToNumericNode toNumericNode,
-                    @Cached("createInner()") JSComplementNode recursive) {
+    public static Object doGeneric(Object value, @Cached JSToNumericNode toNumericNode,
+                    @Cached JSComplementNode recursive) {
         Object number = toNumericNode.execute(value);
         return recursive.execute(number);
     }
 
-    static JSComplementNode createInner() {
+    @NeverDefault
+    public static JSComplementNode create() {
         return JSComplementNodeGen.create(null);
     }
 

@@ -1286,6 +1286,7 @@ public final class JSRuntime {
      * @param value an Object to be converted to an Object
      * @return an Object
      */
+    @TruffleBoundary
     public static Object toObject(Object value) {
         return JSToObjectNode.getUncached().execute(value);
     }

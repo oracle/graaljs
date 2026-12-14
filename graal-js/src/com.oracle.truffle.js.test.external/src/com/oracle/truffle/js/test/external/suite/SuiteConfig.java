@@ -46,6 +46,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 
 public class SuiteConfig {
 
@@ -278,6 +279,11 @@ public class SuiteConfig {
 
     public ZoneId getTimeZone() {
         return timeZone;
+    }
+
+    public boolean isBytecodeInterpreter() {
+        String mode = System.getProperty("polyglot." + JSContextOptions.USE_BCI_NAME, JSContextOptions.USE_BCI.getDefaultValue());
+        return !mode.isEmpty() && !mode.equalsIgnoreCase("false");
     }
 
     public void addCommonOptions(Map<String, String> options) {

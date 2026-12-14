@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -154,10 +154,15 @@ public final class OptionalChainNode extends JavaScriptNode {
 
         @Override
         public Object executeWithTarget(VirtualFrame frame, Object target) {
+            return executeWithTarget(frame, target, target);
+        }
+
+        @Override
+        public Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
             if (target == SHORT_CIRCUIT_MARKER) {
                 return result;
             }
-            return delegateNode.executeWithTarget(frame, target);
+            return delegateNode.executeWithTarget(frame, target, receiver);
         }
 
         @Override
@@ -269,7 +274,12 @@ public final class OptionalChainNode extends JavaScriptNode {
 
         @Override
         public Object executeWithTarget(VirtualFrame frame, Object target) {
-            Object result = expressionNode.executeWithTarget(frame, target);
+            return executeWithTarget(frame, target, target);
+        }
+
+        @Override
+        public Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
+            Object result = expressionNode.executeWithTarget(frame, target, receiver);
             if (isNullish(result)) {
                 throw ShortCircuitException.instance();
             }

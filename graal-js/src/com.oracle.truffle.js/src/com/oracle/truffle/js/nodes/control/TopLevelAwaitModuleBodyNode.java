@@ -101,7 +101,10 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
             } catch (YieldException e) {
                 assert promiseCapability == null ? e.isYield() : e.isAwait();
                 if (e.isYield()) {
-                    moduleRecord.setEnvironment(JSFrameUtil.castMaterializedFrame(asyncFrame));
+                    moduleRecord.setContinuationFrame(JSFrameUtil.castMaterializedFrame(asyncFrame));
+                    if (moduleRecord.getEnvironment() == null) {
+                        moduleRecord.setEnvironment(JSFrameUtil.castMaterializedFrame(asyncFrame));
+                    }
                 } else {
                     assert e.isAwait();
                     // no-op: we called await, so we will resume later.
@@ -169,7 +172,9 @@ public final class TopLevelAwaitModuleBodyNode extends JavaScriptNode {
     public Object execute(VirtualFrame frame) {
         Object[] arguments = frame.getArguments();
         JSModuleRecord moduleRecord = (JSModuleRecord) JSArguments.getUserArgument(arguments, 0);
-        MaterializedFrame moduleFrame = moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
+        MaterializedFrame moduleFrame = moduleRecord.getContinuationFrame() != null
+                        ? moduleRecord.getContinuationFrame()
+                        : moduleRecord.getEnvironment() != null ? JSFrameUtil.castMaterializedFrame(moduleRecord.getEnvironment()) : frame.materialize();
         PromiseCapabilityRecord promiseCapability = (JSArguments.getUserArgumentCount(arguments) >= 2 ? (PromiseCapabilityRecord) JSArguments.getUserArgument(arguments, 1) : null);
         ensureAsyncCallTargetInitialized();
         if (promiseCapability != null) {

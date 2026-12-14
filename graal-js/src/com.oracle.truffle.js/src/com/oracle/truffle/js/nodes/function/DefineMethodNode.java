@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -67,10 +67,12 @@ public class DefineMethodNode extends JavaScriptBaseNode {
     private final JSFunctionData functionData;
     @Child private FunctionCreateNode functionCreateNode;
     @Child private PropertySetNode makeMethodNode;
+    private final int blockScopeSlot;
 
     protected DefineMethodNode(JSContext context, JSFunctionData functionData, int blockScopeSlot) {
         this.functionData = functionData;
-        this.functionCreateNode = FunctionCreateNode.create(context, functionData, blockScopeSlot);
+        this.blockScopeSlot = blockScopeSlot;
+        this.functionCreateNode = FunctionCreateNode.create(context, functionData);
         this.makeMethodNode = PropertySetNode.createSetHidden(JSFunction.HOME_OBJECT_ID, context);
     }
 
@@ -85,52 +87,51 @@ public class DefineMethodNode extends JavaScriptBaseNode {
     public JSFunctionObject execute(VirtualFrame frame, JSDynamicObject homeObject, JSDynamicObject functionPrototype) {
         assert JSRuntime.isObject(functionPrototype);
         assert JSRuntime.isObject(homeObject);
-        JSFunctionObject closure = functionCreateNode.executeWithPrototype(frame, functionPrototype);
+        JSFunctionObject closure = functionCreateNode.executeWithPrototype(frame, functionPrototype, blockScopeSlot < 0 ? null : frame.getObject(blockScopeSlot));
         makeMethodNode.setValue(closure, homeObject);
         return closure;
     }
 
     int getBlockScopeSlot() {
-        return functionCreateNode.blockScopeSlot;
+        return blockScopeSlot;
     }
 
-    protected abstract static class FunctionCreateNode extends JavaScriptBaseNode {
+    public abstract static class FunctionCreateNode extends JavaScriptBaseNode {
         private final JSFunctionData functionData;
         @Child private InitFunctionNode initFunctionNode;
-        final int blockScopeSlot;
 
-        protected FunctionCreateNode(JSContext context, JSFunctionData functionData, int blockScopeSlot) {
+        protected FunctionCreateNode(JSContext context, JSFunctionData functionData) {
             assert context == functionData.getContext();
             this.functionData = functionData;
             this.initFunctionNode = InitFunctionNode.create(functionData);
-            this.blockScopeSlot = blockScopeSlot;
         }
 
-        public static FunctionCreateNode create(JSContext context, JSFunctionData functionData, int blockScopeSlot) {
-            return FunctionCreateNodeGen.create(context, functionData, blockScopeSlot);
+        @NeverDefault
+        public static FunctionCreateNode create(JSContext context, JSFunctionData functionData) {
+            return FunctionCreateNodeGen.create(context, functionData);
         }
 
-        public abstract JSFunctionObject executeWithPrototype(VirtualFrame frame, Object prototype);
+        public abstract JSFunctionObject executeWithPrototype(VirtualFrame frame, Object prototype, Object blockScope);
 
         @SuppressWarnings("unused")
         @Specialization(guards = {"!getContext().isMultiContext()", "prototype == cachedPrototype", "isJSObject(cachedPrototype)"}, limit = "getContext().getPropertyCacheLimit()")
-        protected final JSFunctionObject doCached(VirtualFrame frame, JSDynamicObject prototype,
+        protected final JSFunctionObject doCached(VirtualFrame frame, JSDynamicObject prototype, Object blockScope,
                         @Cached("prototype") JSDynamicObject cachedPrototype,
                         @Cached("makeFactory(prototype)") JSFunctionFactory factory) {
-            return makeFunction(frame, factory, cachedPrototype);
+            return makeFunction(frame, factory, cachedPrototype, blockScope);
 
         }
 
         @Specialization(guards = {"!getContext().isMultiContext()"}, replaces = "doCached")
-        protected final JSFunctionObject doUncached(VirtualFrame frame, JSObject prototype) {
+        protected final JSFunctionObject doUncached(VirtualFrame frame, JSObject prototype, Object blockScope) {
             JSFunctionFactory factory = makeFactory(prototype);
-            return makeFunction(frame, factory, prototype);
+            return makeFunction(frame, factory, prototype, blockScope);
         }
 
         @Specialization(guards = {"getContext().isMultiContext()"})
-        protected final JSFunctionObject doMultiContext(VirtualFrame frame, JSObject prototype,
+        protected final JSFunctionObject doMultiContext(VirtualFrame frame, JSObject prototype, Object blockScope,
                         @Cached("makeFactoryMultiContext()") JSFunctionFactory factory) {
-            return makeFunction(frame, factory, prototype);
+            return makeFunction(frame, factory, prototype, blockScope);
         }
 
         @NeverDefault
@@ -144,11 +145,10 @@ public class DefineMethodNode extends JavaScriptBaseNode {
             return makeFactory(null);
         }
 
-        protected final JSFunctionObject makeFunction(VirtualFrame frame, JSFunctionFactory factory, JSDynamicObject prototype) {
+        protected final JSFunctionObject makeFunction(VirtualFrame frame, JSFunctionFactory factory, JSDynamicObject prototype, Object blockScope) {
             MaterializedFrame enclosingFrame;
             if (functionData.needsParentFrame()) {
-                if (blockScopeSlot >= 0) {
-                    Object blockScope = frame.getObject(blockScopeSlot);
+                if (blockScope != null) {
                     enclosingFrame = JSFrameUtil.castMaterializedFrame(blockScope);
                 } else {
                     enclosingFrame = frame.materialize();
@@ -168,7 +168,7 @@ public class DefineMethodNode extends JavaScriptBaseNode {
         }
 
         @Specialization(guards = "!isJSObject(prototype)")
-        protected final JSFunctionObject doNonObject(@SuppressWarnings("unused") Object prototype) {
+        protected final JSFunctionObject doNonObject(@SuppressWarnings("unused") Object prototype, @SuppressWarnings("unused") Object blockScope) {
             throw Errors.createTypeError("functionPrototype not an object", this);
         }
     }

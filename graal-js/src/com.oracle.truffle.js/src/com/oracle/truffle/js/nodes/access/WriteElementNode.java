@@ -116,7 +116,6 @@ import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.array.ScriptArray;
 import com.oracle.truffle.js.runtime.array.ScriptArray.CreateWritableProfileAccess;
-import com.oracle.truffle.js.runtime.array.SparseArray;
 import com.oracle.truffle.js.runtime.array.TypedArray;
 import com.oracle.truffle.js.runtime.array.TypedArray.AbstractUint8ClampedArray;
 import com.oracle.truffle.js.runtime.array.TypedArray.TypedBigIntArray;
@@ -170,6 +169,7 @@ public class WriteElementNode extends JSTargetableNode {
     final JSContext context;
     final boolean isStrict;
     final boolean writeOwn;
+    final boolean superProperty;
     @CompilationFinal private byte indexState;
     private static final byte INDEX_INT = 1;
     private static final byte INDEX_OBJECT = 2;
@@ -179,23 +179,29 @@ public class WriteElementNode extends JSTargetableNode {
 
     @NeverDefault
     public static WriteElementNode create(JSContext context, boolean isStrict) {
-        return create(null, null, null, context, isStrict, false);
+        return create(null, null, null, context, isStrict, false, false);
     }
 
     @NeverDefault
     public static WriteElementNode create(JSContext context, boolean isStrict, boolean writeOwn) {
-        return create(null, null, null, context, isStrict, writeOwn);
+        return create(null, null, null, context, isStrict, writeOwn, false);
+    }
+
+    @NeverDefault
+    public static WriteElementNode create(JSContext context, boolean isStrict, boolean writeOwn, boolean superProperty) {
+        return create(null, null, null, context, isStrict, writeOwn, superProperty);
     }
 
     public static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict) {
-        return create(targetNode, indexNode, valueNode, context, isStrict, false);
+        return create(targetNode, indexNode, valueNode, context, isStrict, false, false);
     }
 
-    private static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn) {
-        return new WriteElementNode(targetNode, indexNode, valueNode, context, isStrict, writeOwn);
+    protected static WriteElementNode create(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn,
+                    boolean superProperty) {
+        return new WriteElementNode(targetNode, indexNode, valueNode, context, isStrict, writeOwn, superProperty);
     }
 
-    protected WriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn) {
+    protected WriteElementNode(JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, JSContext context, boolean isStrict, boolean writeOwn, boolean superProperty) {
         // ToPropertyKey conversion should not be performed by indexNode
         // (we need to RequireObjectCoercible(target) before this conversion)
         assert !(indexNode instanceof JSToPropertyKeyWrapperNode);
@@ -206,6 +212,7 @@ public class WriteElementNode extends JSTargetableNode {
         this.context = context;
         this.isStrict = isStrict;
         this.writeOwn = writeOwn;
+        this.superProperty = superProperty || targetNode instanceof SuperPropertyReferenceNode;
     }
 
     @Override
@@ -248,7 +255,7 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     protected WriteElementNode createMaterialized(JavaScriptNode newTarget, JavaScriptNode newIndex, JavaScriptNode newValue) {
-        return WriteElementNode.create(newTarget, newIndex, newValue, getContext(), isStrict(), writeOwn());
+        return WriteElementNode.create(newTarget, newIndex, newValue, getContext(), isStrict(), writeOwn(), superProperty);
     }
 
     @Override
@@ -279,6 +286,7 @@ public class WriteElementNode extends JSTargetableNode {
         return executeWithTarget(frame, target, target);
     }
 
+    @Override
     public Object executeWithTarget(VirtualFrame frame, Object target, Object receiver) {
         byte is = indexState;
         if (is == 0) {
@@ -554,7 +562,7 @@ public class WriteElementNode extends JSTargetableNode {
                 ScriptArray array = JSObject.getArray(targetObject);
 
                 if (intOrStringIndexIf.profile(this, JSRuntime.isArrayIndex(index))) {
-                    if (!arrayDispatch.executeSetArray(this, targetObject, array, index, value, root)) {
+                    if (targetObject != receiver || !arrayDispatch.executeSetArray(this, targetObject, array, index, value, root)) {
                         setPropertyGenericEvaluatedIndex(targetObject, index, value, receiver, root);
                     }
                 } else {
@@ -577,7 +585,7 @@ public class WriteElementNode extends JSTargetableNode {
 
                 if (intOrStringIndexIf.profile(this, objIndex instanceof Long)) {
                     long longIndex = (Long) objIndex;
-                    if (!arrayDispatch.executeSetArray(this, targetObject, array, longIndex, value, root)) {
+                    if (targetObject != receiver || !arrayDispatch.executeSetArray(this, targetObject, array, longIndex, value, root)) {
                         setPropertyGenericEvaluatedIndex(targetObject, longIndex, value, receiver, root);
                     }
                 } else {
@@ -602,11 +610,19 @@ public class WriteElementNode extends JSTargetableNode {
         }
 
         private void setPropertyGenericEvaluatedIndex(JSDynamicObject targetObject, long index, Object value, Object receiver, WriteElementNode root) {
-            JSObject.setWithReceiver(targetObject, index, value, receiver, root.isStrict, jsclassProfile, root);
+            if (root.writeOwn) {
+                JSRuntime.createDataProperty(targetObject, Strings.fromLong(index), value, root.isStrict);
+            } else {
+                JSObject.setWithReceiver(targetObject, index, value, receiver, root.isStrict, jsclassProfile, root);
+            }
         }
 
         private void setPropertyGenericEvaluatedStringOrSymbol(JSDynamicObject targetObject, Object key, Object value, Object receiver, WriteElementNode root) {
-            JSObject.setWithReceiver(targetObject, key, value, receiver, root.isStrict, jsclassProfile, root);
+            if (root.writeOwn) {
+                JSRuntime.createDataProperty(targetObject, key, value, root.isStrict);
+            } else {
+                JSObject.setWithReceiver(targetObject, key, value, receiver, root.isStrict, jsclassProfile, root);
+            }
         }
 
         private void setPropertyGeneric(JSDynamicObject targetObject, Object index, Object value, Object receiver, WriteElementNode root) {
@@ -773,14 +789,12 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected boolean doLazyRegexResultArray(JSDynamicObject target, LazyRegexResultArray lazyRegexResultArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile inBoundsIf) {
-            ScriptArray newArray = lazyRegexResultArray.createWritable(root.context, target, index, value,
-                            lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff)) {
+                ScriptArray newArray = lazyRegexResultArray.createWritable(root.context, target, index, value,
+                                lazyRegexResultNode, lazyRegexResultOriginalInputNode, null, substringNode, getStartNode, getEndNode);
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, newArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            return false;
         }
     }
 
@@ -796,14 +810,12 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected boolean doLazyRegexResultIndicesArray(JSDynamicObject target, LazyRegexResultIndicesArray lazyRegexResultIndicesArray, long index, Object value, WriteElementNode root,
                         @Cached InlinedConditionProfile inBoundsIf) {
-            ScriptArray newArray = lazyRegexResultIndicesArray.createWritable(root.context, target, index, value,
-                            null, getStartNode, getEndNode);
             if (inBoundsIf.profile(this, index >= 0 && index < 0x7fff_ffff)) {
+                ScriptArray newArray = lazyRegexResultIndicesArray.createWritable(root.context, target, index, value,
+                                null, getStartNode, getEndNode);
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, newArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            return false;
         }
     }
 
@@ -838,10 +850,9 @@ public class WriteElementNode extends JSTargetableNode {
                     newArray = constantArray.createWriteableObject(target, index, value, this, createWritableProfile);
                 }
                 return setArrayAndWrite(newArray, target, index, value, root);
-            } else {
-                arraySetArrayType(target, SparseArray.makeSparseArray(target, constantArray).setElement(target, index, value, root.isStrict));
-                return true;
             }
+            // Sparse writes may need to consult the prototype chain.
+            return false;
         }
     }
 
@@ -1750,9 +1761,6 @@ public class WriteElementNode extends JSTargetableNode {
 
         @Specialization
         protected void doSymbol(Object target, long index, Object value, Object receiver, WriteElementNode root) {
-            if (root.isStrict) {
-                throw Errors.createTypeError("cannot set element on Symbol in strict mode", this);
-            }
             Symbol symbol = (Symbol) target;
             JSObject.setWithReceiver(JSSymbol.create(root.context, getRealm(), symbol), index, value, receiver, root.isStrict, classProfile, root);
         }
@@ -1760,9 +1768,6 @@ public class WriteElementNode extends JSTargetableNode {
         @Specialization
         protected void doSymbol(Object target, Object index, Object value, Object receiver, WriteElementNode root,
                         @Cached JSToPropertyKeyNode indexToPropertyKeyNode) {
-            if (root.isStrict) {
-                throw Errors.createTypeError("cannot set element on Symbol in strict mode", this);
-            }
             Symbol symbol = (Symbol) target;
             JSObject.setWithReceiver(JSSymbol.create(root.context, getRealm(), symbol), indexToPropertyKeyNode.execute(index), value, receiver, root.isStrict, classProfile, root);
         }
@@ -1954,13 +1959,13 @@ public class WriteElementNode extends JSTargetableNode {
     }
 
     boolean isSuperProperty() {
-        return targetNode instanceof SuperPropertyReferenceNode;
+        return superProperty;
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
         return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(indexNode, materializedTags), cloneUninitialized(valueNode, materializedTags), getContext(), isStrict(),
-                        writeOwn());
+                        writeOwn(), superProperty);
     }
 
     @Override

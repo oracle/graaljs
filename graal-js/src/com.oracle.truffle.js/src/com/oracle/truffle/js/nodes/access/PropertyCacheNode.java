@@ -657,8 +657,9 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         static AbstractShapeCheckNode create(Class<?> valueClass, Shape shape, JSDynamicObject thisObj, Object key, int depth, JSContext context) {
             assert depth >= 1;
-            Assumption[] ass = new Assumption[Math.max(0, depth * 3 - 1)];
+            Assumption[] ass = new Assumption[depth * 3];
             int pos = 0;
+            ass[pos++] = context.getSingleRealmAssumption();
             Shape depthShape = shape;
             JSDynamicObject depthProto = thisObj;
             for (int i = 0; i < depth; i++) {
@@ -686,7 +687,7 @@ public abstract class PropertyCacheNode<T extends PropertyCacheNode.CacheNode<T>
 
         @Override
         public int getDepth() {
-            return (assumptions.length + 1) / 3;
+            return assumptions.length / 3;
         }
     }
 

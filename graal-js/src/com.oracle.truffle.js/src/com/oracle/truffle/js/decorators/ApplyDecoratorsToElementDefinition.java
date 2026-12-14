@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,7 @@ import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.nodes.Node;
@@ -87,6 +88,18 @@ public abstract class ApplyDecoratorsToElementDefinition extends JavaScriptBaseN
 
     public static ApplyDecoratorsToElementDefinition create(JSContext context, ObjectLiteralMemberNode member) {
         return ApplyDecoratorsToElementDefinitionNodeGen.create(context, CreateDecoratorContextObjectNode.create(context, member));
+    }
+
+    /** Creates a decorator applier for a public element lowered to bytecode. */
+    @NeverDefault
+    public static ApplyDecoratorsToElementDefinition create(JSContext context, boolean isStatic) {
+        return ApplyDecoratorsToElementDefinitionNodeGen.create(context, CreateDecoratorContextObjectNode.createForPublicElement(context, isStatic));
+    }
+
+    /** Creates a decorator applier for a private element lowered to bytecode. */
+    @NeverDefault
+    public static ApplyDecoratorsToElementDefinition createForPrivateElement(JSContext context, boolean isStatic) {
+        return ApplyDecoratorsToElementDefinitionNodeGen.create(context, CreateDecoratorContextObjectNode.createForPrivateElement(context, isStatic));
     }
 
     @SuppressWarnings("unused")

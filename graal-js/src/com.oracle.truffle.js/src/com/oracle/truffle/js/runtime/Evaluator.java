@@ -47,6 +47,7 @@ import com.oracle.js.parser.ir.Module;
 import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.ScriptNode;
@@ -77,8 +78,9 @@ public interface Evaluator {
      * Parse direct eval code using the local execution context.
      *
      * @param lastNode the node invoking the eval or {@code null}
+     * @param callerSourceSection the source section of the direct eval call or {@code null}
      */
-    ScriptNode parseDirectEval(JSContext context, Node lastNode, Source source, Object currEnv);
+    ScriptNode parseDirectEval(JSContext context, Node lastNode, SourceSection callerSourceSection, Source source, Object currEnv);
 
     Integer[] parseDate(JSRealm realm, String date, boolean extraLenient);
 

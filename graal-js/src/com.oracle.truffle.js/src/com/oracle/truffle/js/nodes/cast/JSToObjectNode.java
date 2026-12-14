@@ -44,6 +44,8 @@ import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -65,6 +67,7 @@ import com.oracle.truffle.js.nodes.unary.JSUnaryNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.JSBigInt;
@@ -80,6 +83,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
  *
  * Converts the argument to a JSDynamicObject or TruffleObject.
  */
+@OperationProxy.Proxyable
 @GenerateUncached
 @ImportStatic({CompilerDirectives.class, JSConfig.class})
 public abstract class JSToObjectNode extends JavaScriptBaseNode {
@@ -101,47 +105,59 @@ public abstract class JSToObjectNode extends JavaScriptBaseNode {
 
     @InliningCutoff
     @Specialization
-    protected JSDynamicObject doBoolean(boolean value) {
-        return JSBoolean.create(getJSContext(), getRealm(), value);
+    public static JSObject doBoolean(boolean value,
+                    @Bind JSContext context,
+                    @Bind JSRealm realm) {
+        return JSBoolean.create(context, realm, value);
     }
 
     @InliningCutoff
     @Specialization
-    protected JSDynamicObject doString(TruffleString value) {
-        return JSString.create(getJSContext(), getRealm(), value);
+    public static JSObject doString(TruffleString value,
+                    @Bind JSContext context,
+                    @Bind JSRealm realm) {
+        return JSString.create(context, realm, value);
     }
 
     @InliningCutoff
     @Specialization
-    protected JSDynamicObject doInt(int value) {
-        return JSNumber.create(getJSContext(), getRealm(), value);
+    public static JSObject doInt(int value,
+                    @Bind JSContext context,
+                    @Bind JSRealm realm) {
+        return JSNumber.create(context, realm, value);
     }
 
     @InliningCutoff
     @Specialization
-    protected JSDynamicObject doDouble(double value) {
-        return JSNumber.create(getJSContext(), getRealm(), value);
+    public static JSObject doDouble(double value,
+                    @Bind JSContext context,
+                    @Bind JSRealm realm) {
+        return JSNumber.create(context, realm, value);
     }
 
     @InliningCutoff
     @Specialization
-    protected JSDynamicObject doBigInt(BigInt value) {
-        return JSBigInt.create(getJSContext(), getRealm(), value);
+    public static JSObject doBigInt(BigInt value,
+                    @Bind JSContext context,
+                    @Bind JSRealm realm) {
+        return JSBigInt.create(context, realm, value);
     }
 
     @InliningCutoff
     @Specialization
-    protected JSDynamicObject doSymbol(Symbol value) {
-        return JSSymbol.create(getJSContext(), getRealm(), value);
+    public static JSObject doSymbol(Symbol value,
+                    @Bind JSContext context,
+                    @Bind JSRealm realm) {
+        return JSSymbol.create(context, realm, value);
     }
 
     @Specialization(guards = {"cachedClass != null", "isExact(object, cachedClass)"}, limit = "1")
-    protected static Object doJSObjectCached(Object object,
+    public static Object doJSObjectCached(Object object,
                     @Cached(value = "getClassIfObject(object)") Class<?> cachedClass) {
         return cachedClass.cast(object);
     }
 
-    static Class<?> getClassIfObject(Object object) {
+    public static Class<?> getClassIfObject(Object object) {
         if (JSGuards.isJSObject(object)) {
             return object.getClass();
         } else {
@@ -150,23 +166,25 @@ public abstract class JSToObjectNode extends JavaScriptBaseNode {
     }
 
     @Specialization(replaces = "doJSObjectCached")
-    protected Object doJSObject(JSObject object) {
+    public static Object doJSObject(JSObject object) {
         return object;
     }
 
     @Specialization(guards = {"isNullOrUndefined(object)"})
-    protected JSDynamicObject doNullOrUndefined(Object object) {
-        throw Errors.createTypeErrorNotObjectCoercible(object, this);
+    public static JSDynamicObject doNullOrUndefined(Object object,
+                    @Bind Node node) {
+        throw Errors.createTypeErrorNotObjectCoercible(object, node);
     }
 
     @InliningCutoff
     @Specialization(guards = {"isForeignObjectOrNumber(value)"}, limit = "InteropLibraryLimit")
-    protected final Object doForeignObject(Object value,
+    public static Object doForeignObject(Object value,
+                    @Bind Node node,
                     @CachedLibrary("value") InteropLibrary interop) {
         if (interop.isNull(value)) {
-            throw Errors.createTypeErrorNotObjectCoercible(value, this);
+            throw Errors.createTypeErrorNotObjectCoercible(value, node);
         }
-        return doForeignObjectNonNull(value, interop, this);
+        return doForeignObjectNonNull(value, interop, node);
     }
 
     static Object doForeignObjectNonNull(Object value, InteropLibrary interop, Node node) {

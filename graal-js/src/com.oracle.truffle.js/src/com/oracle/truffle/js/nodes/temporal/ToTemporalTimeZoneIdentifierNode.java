@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -52,7 +52,6 @@ import com.oracle.truffle.js.nodes.access.IsObjectNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalTimeZoneRecord;
 import com.oracle.truffle.js.runtime.builtins.temporal.JSTemporalZonedDateTimeObject;
-import com.oracle.truffle.js.runtime.util.Pair;
 import com.oracle.truffle.js.runtime.util.TemporalErrors;
 import com.oracle.truffle.js.runtime.util.TemporalUtil;
 
@@ -93,12 +92,12 @@ public abstract class ToTemporalTimeZoneIdentifierNode extends JavaScriptBaseNod
             if (offsetMinutes != null && name == null) {
                 return TemporalUtil.formatTimeZoneOffsetString(TemporalUtil.parseTimeZoneOffsetString(offsetMinutes));
             }
-            Pair<TruffleString, TruffleString> timeZoneIdentifierRecord = TemporalUtil.getAvailableNamedTimeZoneIdentifier(name);
-            if (timeZoneIdentifierRecord == null) {
+            TruffleString timeZone = TemporalUtil.getAvailableNamedTimeZoneIdentifier(name, getLanguageOptions().zoneRulesBasedTimeZones());
+            if (timeZone == null) {
                 errorBranch.enter(this);
                 throw TemporalErrors.createRangeErrorInvalidTimeZoneString();
             }
-            return timeZoneIdentifierRecord.getFirst();
+            return timeZone;
         } else {
             errorBranch.enter(this);
             throw Errors.createTypeErrorNotAString(temporalTimeZoneLike);

@@ -128,6 +128,24 @@ describe('ArrayBuffer', function () {
                 var sum = module.ArrayBuffer_GetBackingStoreSum(new ArrayBuffer(buffer));
                 assert.strictEqual(sum, 42);
             });
+            it('should throw a RangeError if an interop buffer shrinks during the copy', function() {
+                const ByteSequence = Java.extend(Java.type('org.graalvm.polyglot.io.ByteSequence'));
+                let length = 4;
+                let nextLength = length;
+                const buffer = new ArrayBuffer(new ByteSequence({
+                    length() {
+                        // Shrink the sequence just after reporting its previous length.
+                        const previousLength = length;
+                        length = nextLength;
+                        return previousLength;
+                    },
+                    byteAt() { return 1; }
+                }));
+                assert.strictEqual(module.ArrayBuffer_GetBackingStoreSum(buffer), 4);
+                nextLength = 2;
+                assert.throws(() => module.ArrayBuffer_GetBackingStoreSum(buffer), RangeError);
+                assert.strictEqual(module.ArrayBuffer_GetBackingStoreSum(buffer), 2);
+            });
         }
     });
     function assertViewAndBuffer(view, viewType, buffer) {

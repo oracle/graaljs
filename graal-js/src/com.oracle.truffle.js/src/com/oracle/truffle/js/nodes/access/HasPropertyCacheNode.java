@@ -467,7 +467,7 @@ public class HasPropertyCacheNode extends PropertyCacheNode<HasPropertyCacheNode
     @Override
     protected boolean canCombineShapeCheck(Shape parentShape, Shape cacheShape, Object thisObj, int depth, Object value, Property property) {
         assert shapesHaveCommonLayoutForKey(parentShape, cacheShape);
-        if (JSDynamicObject.isJSDynamicObject(thisObj) && JSProperty.isData(property)) {
+        if (JSDynamicObject.isJSDynamicObject(thisObj) && JSProperty.isData(property) && !JSProperty.isModuleNamespaceExport(property)) {
             assert depth == 0;
             return !isGlobal();
         }

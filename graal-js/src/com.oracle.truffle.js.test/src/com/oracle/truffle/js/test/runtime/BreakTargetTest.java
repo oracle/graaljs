@@ -50,6 +50,7 @@ import com.oracle.truffle.api.nodes.NodeUtil;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.js.nodes.control.DirectBreakTargetNode;
 import com.oracle.truffle.js.nodes.control.LabelNode;
+import com.oracle.truffle.js.runtime.JSContextOptions;
 import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 import com.oracle.truffle.js.test.TestHelper.ParsedFunction;
@@ -58,7 +59,7 @@ public class BreakTargetTest extends JSTest {
 
     @Test
     public void testDirectBreakTarget() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""
@@ -82,7 +83,7 @@ public class BreakTargetTest extends JSTest {
 
     @Test
     public void testLabeledBreakTarget() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""
@@ -106,7 +107,7 @@ public class BreakTargetTest extends JSTest {
 
     @Test
     public void testTargetedBreakFromNestedLoop() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""
@@ -133,7 +134,7 @@ public class BreakTargetTest extends JSTest {
 
     @Test
     public void testLabeledBlockBreakTarget() {
-        try (TestHelper helper = new TestHelper(newContextBuilder())) {
+        try (TestHelper helper = new TestHelper(newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "false"))) {
             helper.enterContext();
             try {
                 ParsedFunction function = helper.parseFirstFunction("""

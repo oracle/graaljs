@@ -44,6 +44,8 @@ import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -80,6 +82,7 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
  *
  * @see JSToObjectNode
  */
+@OperationProxy.Proxyable
 @ImportStatic({CompilerDirectives.class, JSConfig.class})
 public abstract class JSPrepareThisNode extends JavaScriptNode {
 
@@ -98,12 +101,14 @@ public abstract class JSPrepareThisNode extends JavaScriptNode {
 
     public abstract Object execute(Object value);
 
+    @ForceQuickening
     @Specialization(guards = "isNullOrUndefined(object)")
     public static JSDynamicObject doNullish(@SuppressWarnings("unused") Object object,
                     @Bind JSRealm realm) {
         return realm.getGlobalObject();
     }
 
+    @ForceQuickening
     @SuppressWarnings("unused")
     @Specialization(guards = {"cachedClass != null", "isExact(object, cachedClass)"}, limit = "1")
     public static Object doJSObjectCached(Object object,
@@ -111,6 +116,7 @@ public abstract class JSPrepareThisNode extends JavaScriptNode {
         return object;
     }
 
+    @ForceQuickening
     @Specialization(replaces = "doJSObjectCached")
     public static JSObject doJSObject(JSObject object) {
         return object;

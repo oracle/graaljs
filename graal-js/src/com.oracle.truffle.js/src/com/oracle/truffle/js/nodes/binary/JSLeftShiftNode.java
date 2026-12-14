@@ -43,6 +43,8 @@ package com.oracle.truffle.js.nodes.binary;
 import java.util.Set;
 
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.ForceQuickening;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
@@ -64,6 +66,7 @@ import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "<<")
 public abstract class JSLeftShiftNode extends JSBinaryNode {
 
@@ -80,29 +83,30 @@ public abstract class JSLeftShiftNode extends JSBinaryNode {
         return JSLeftShiftNodeGen.create(lhs, rhs);
     }
 
-    public abstract Object executeObject(Object a, Object b);
+    public abstract Object execute(Object a, Object b);
 
     @Specialization
-    protected int doInteger(int a, int b) {
+    @ForceQuickening
+    public static int doInteger(int a, int b) {
         return a << b;
     }
 
     @Specialization(guards = "!largerThan2e32(b)")
-    protected int doIntegerDouble(int a, double b) {
+    public static int doIntegerDouble(int a, double b) {
         return a << (int) ((long) b);
     }
 
     @Specialization
-    protected Object doDouble(double a, double b,
+    public static Object doDouble(double a, double b,
                     @Cached @Shared JSLeftShiftNode leftShift,
                     @Cached JSToInt32Node leftInt32,
                     @Cached JSToUInt32Node rightUInt32) {
 
-        return leftShift.executeObject(leftInt32.executeInt(a), rightUInt32.execute(b));
+        return leftShift.execute(leftInt32.executeInt(a), rightUInt32.execute(b));
     }
 
     @Specialization
-    protected BigInt doBigInt(BigInt a, BigInt b) {
+    public static BigInt doBigInt(BigInt a, BigInt b) {
         if (a.signum() == 0) {
             return BigInt.ZERO;
         }
@@ -123,17 +127,17 @@ public abstract class JSLeftShiftNode extends JSBinaryNode {
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.ANGLE_BRACKET_OPEN_2;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {"doInteger", "doIntegerDouble", "doDouble", "doBigInt"})
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached @Shared JSLeftShiftNode leftShift,
                     @Cached JSToNumericNode leftToNumeric,
@@ -142,7 +146,7 @@ public abstract class JSLeftShiftNode extends JSBinaryNode {
         Object operandA = leftToNumeric.execute(a);
         Object operandB = rightToNumeric.execute(b);
         ensureBothSameNumericType(operandA, operandB, node, mixedNumericTypes);
-        return leftShift.executeObject(operandA, operandB);
+        return leftShift.execute(operandA, operandB);
     }
 
     @NeverDefault

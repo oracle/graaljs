@@ -2303,9 +2303,12 @@ public final class GraalJSAccess {
         ByteBuffer snapshot = null;
         if (extraArgument == null) {
             extensions = exts;
-            if (USE_SNAPSHOTS && !auxEngineCacheMode && UnboundScript.isCoreModule(sourceName)) {
+            // Node supplies host-defined options for vm.compileFunction, but not for builtin sources.
+            // A user-supplied filename can also start with "node:", so the name alone must not select
+            // a core module snapshot, regardless of whether this is the main realm or a child realm.
+            if (USE_SNAPSHOTS && !auxEngineCacheMode && hostDefinedOptions == null && UnboundScript.isCoreModule(sourceName)) {
                 assert exts.length == 0;
-                snapshot = getCoreModuleBinarySnapshot(sourceName);
+                snapshot = getCoreModuleBinarySnapshot(sourceName, jsContext.getLanguageOptions().bytecodeInterpreter());
             }
         } else {
             assert exts.length == 0;
@@ -2511,10 +2514,13 @@ public final class GraalJSAccess {
         return new UnboundScript(source, functionNode);
     }
 
-    private static ByteBuffer getCoreModuleBinarySnapshot(TruffleString moduleID) {
+    private static ByteBuffer getCoreModuleBinarySnapshot(TruffleString moduleID, boolean bytecode) {
         assert UnboundScript.isCoreModule(moduleID);
-        // remove 'node:' prefix and append '.js' suffix
+        // remove 'node:' prefix and append '.js' and an optional bytecode suffix
         TruffleString modulePath = Strings.concat(Strings.lazySubstring(moduleID, 5), DOT_JS);
+        if (bytecode) {
+            modulePath = Strings.concat(modulePath, Strings.constant(".bci"));
+        }
         ByteBuffer snapshotBinary = NativeAccess.getCoreModuleBinarySnapshot(Strings.toJavaString(modulePath));
         if (VERBOSE) {
             if (snapshotBinary == null) {

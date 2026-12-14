@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -38,40 +38,52 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  */
-package com.oracle.truffle.js.nodes.access;
+package com.oracle.truffle.js.nodes.wasm;
 
-import java.util.Set;
-
-import com.oracle.truffle.api.dsl.Executed;
-import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.instrumentation.Tag;
-import com.oracle.truffle.js.nodes.JavaScriptNode;
-import com.oracle.truffle.js.runtime.objects.IteratorRecord;
+import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.NeverDefault;
+import com.oracle.truffle.api.exception.AbstractTruffleException;
+import com.oracle.truffle.api.interop.ExceptionType;
+import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.interop.UnsupportedMessageException;
+import com.oracle.truffle.api.source.Source;
+import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
+import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSConfig;
+import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
 
 /**
- * Sets the [[Done]] field of an IteratorRecord.
+ * Decodes a Wasm module and translates parse failures to {@code WebAssembly.CompileError}.
  */
-public abstract class IteratorSetDoneNode extends JavaScriptNode {
-    @Child @Executed JavaScriptNode iteratorNode;
-    @Child @Executed JavaScriptNode isDoneNode;
+public final class WebAssemblyModuleDecodeNode extends JavaScriptBaseNode {
 
-    protected IteratorSetDoneNode(JavaScriptNode iteratorNode, JavaScriptNode isDoneNode) {
-        this.iteratorNode = iteratorNode;
-        this.isDoneNode = isDoneNode;
+    @Child private InteropLibrary exceptionInterop;
+
+    private WebAssemblyModuleDecodeNode() {
     }
 
-    public static IteratorSetDoneNode create(JavaScriptNode iteratorNode, JavaScriptNode isDoneNode) {
-        return IteratorSetDoneNodeGen.create(iteratorNode, isDoneNode);
+    @NeverDefault
+    public static WebAssemblyModuleDecodeNode create() {
+        return new WebAssemblyModuleDecodeNode();
     }
 
-    @Specialization
-    protected static boolean doIteratorStep(IteratorRecord iteratorRecord, boolean isDone) {
-        iteratorRecord.setDone(isDone);
-        return isDone;
-    }
-
-    @Override
-    protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(iteratorNode, materializedTags), cloneUninitialized(isDoneNode, materializedTags));
+    public Object execute(JSRealm realm, Source source) {
+        try {
+            return JSWebAssemblyModule.moduleDecode(realm, source);
+        } catch (AbstractTruffleException ex) {
+            if (exceptionInterop == null) {
+                CompilerDirectives.transferToInterpreterAndInvalidate();
+                exceptionInterop = insert(InteropLibrary.getFactory().createDispatched(JSConfig.InteropLibraryLimit));
+            }
+            try {
+                if (exceptionInterop.getExceptionType(ex) == ExceptionType.PARSE_ERROR) {
+                    throw Errors.createWasmCompileError(ex, this);
+                }
+            } catch (UnsupportedMessageException umex) {
+                throw Errors.shouldNotReachHere(umex);
+            }
+            throw ex;
+        }
     }
 }

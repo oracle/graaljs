@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -406,6 +406,7 @@ public final class TestFile {
         MACOS(cfg -> System.getProperty("os.name").startsWith("Mac")),
         STAGING(cfg -> cfg.getMinESVersion() == JSConfig.StagingECMAScriptVersion),
         LAZY_TRANSLATION(cfg -> "true".equals(System.getProperty("polyglot.js.lazy-translation"))),
+        BCI(cfg -> cfg.isBytecodeInterpreter()),
         NO_IC(cfg -> "0".equals(System.getProperty("polyglot.js.function-cache-limit"))),
         SHARED_ENGINE(cfg -> cfg.isShareEngine());
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -47,11 +47,12 @@ import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
-import com.oracle.truffle.api.interop.InteropException;
 import com.oracle.truffle.api.interop.InteropLibrary;
+import com.oracle.truffle.api.interop.InvalidBufferOffsetException;
+import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.LoopNode;
-import com.oracle.truffle.api.profiles.BranchProfile;
+import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.nodes.array.ArrayBufferViewGetByteLengthNode;
 import com.oracle.truffle.js.nodes.cast.JSToIntegerAsIntNode;
@@ -68,8 +69,6 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 
 @ImportStatic(JSConfig.class)
 public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
-    protected final BranchProfile errorBranch = BranchProfile.create();
-
     public NIOBufferUTF8SliceNode(JSContext context, JSBuiltin builtin) {
         super(context, builtin);
     }
@@ -79,12 +78,13 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
                     @Cached @Shared JSToIntegerAsIntNode toIntNode,
                     @Cached @Shared ArrayBufferViewGetByteLengthNode getLengthNode,
                     @Cached @Shared TruffleString.FromByteArrayNode fromByteArrayNode,
-                    @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode) {
+                    @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
+                    @Cached @Shared InlinedBranchProfile errorBranch) {
         JSArrayBufferObject arrayBuffer = target.getArrayBuffer();
         ByteBuffer rawBuffer = getDirectByteBuffer(arrayBuffer);
 
         return slice(target, start, end, rawBuffer,
-                        toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, null);
+                        toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, errorBranch, null);
     }
 
     @Specialization(guards = "isJSHeapArrayBuffer(target.getArrayBuffer())")
@@ -92,12 +92,13 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
                     @Cached @Shared JSToIntegerAsIntNode toIntNode,
                     @Cached @Shared ArrayBufferViewGetByteLengthNode getLengthNode,
                     @Cached @Shared TruffleString.FromByteArrayNode fromByteArrayNode,
-                    @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode) {
+                    @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
+                    @Cached @Shared InlinedBranchProfile errorBranch) {
         JSArrayBufferObject arrayBuffer = target.getArrayBuffer();
         ByteBuffer rawBuffer = Boundaries.byteBufferWrap(JSArrayBufferObject.getByteArray(arrayBuffer));
 
         return slice(target, start, end, rawBuffer,
-                        toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, null);
+                        toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, errorBranch, null);
     }
 
     @Specialization(guards = "isJSInteropArrayBuffer(target.getArrayBuffer())")
@@ -106,6 +107,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
                     @Cached @Shared ArrayBufferViewGetByteLengthNode getLengthNode,
                     @Cached @Shared TruffleString.FromByteArrayNode fromByteArrayNode,
                     @Cached @Shared TruffleString.SwitchEncodingNode switchEncodingNode,
+                    @Cached @Shared InlinedBranchProfile errorBranch,
                     @CachedLibrary(limit = "1") InteropLibrary asByteBufferInterop,
                     @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary hostInterop,
                     @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary bufferInterop) {
@@ -121,7 +123,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         }
 
         return slice(target, start, end, rawBuffer,
-                        toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, bufferInterop);
+                        toIntNode, getLengthNode, fromByteArrayNode, switchEncodingNode, errorBranch, bufferInterop);
     }
 
     private Object slice(JSTypedArrayObject target, Object start, Object end, ByteBuffer rawBuffer,
@@ -129,6 +131,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
                     ArrayBufferViewGetByteLengthNode getLengthNode,
                     TruffleString.FromByteArrayNode fromByteArrayNode,
                     TruffleString.SwitchEncodingNode switchEncodingNode,
+                    InlinedBranchProfile errorBranch,
                     InteropLibrary interop) {
         int bufferLength = getLengthNode.executeInt(this, target, getContext());
         if (bufferLength == 0) {
@@ -143,7 +146,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         } else {
             actualStart = toIntNode.executeInt(start);
             if (actualStart < 0) {
-                errorBranch.enter();
+                errorBranch.enter(this);
                 throw indexOutOfRange();
             }
         }
@@ -153,7 +156,7 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         } else {
             actualEnd = toIntNode.executeInt(end);
             if (actualEnd < 0) {
-                errorBranch.enter();
+                errorBranch.enter(this);
                 throw indexOutOfRange();
             }
         }
@@ -163,13 +166,13 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         }
 
         if (actualEnd > bufferLength) {
-            errorBranch.enter();
+            errorBranch.enter(this);
             throw indexOutOfRange();
         }
 
         int length = actualEnd - actualStart;
         if (length > getContext().getStringLengthLimit()) {
-            errorBranch.enter();
+            errorBranch.enter(this);
             throw stringTooLong();
         }
 
@@ -177,14 +180,14 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         if (interop == null || rawBuffer != null) {
             data = copySliceToByteArray(rawBuffer, byteOffset, actualStart, actualEnd, length);
         } else {
-            data = copyBufferSliceToByteArray(target.getArrayBuffer(), byteOffset, actualStart, length, interop);
+            data = copyBufferSliceToByteArray(target.getArrayBuffer(), byteOffset, actualStart, length, interop, errorBranch);
         }
         LoopNode.reportLoopCount(this, length);
 
         TruffleString utf8String = fromByteArrayNode.execute(data, TruffleString.Encoding.UTF_8, false);
         TruffleString utf16String = switchEncodingNode.execute(utf8String, TruffleString.Encoding.UTF_16);
         if (Strings.length(utf16String) > getContext().getStringLengthLimit()) {
-            errorBranch.enter();
+            errorBranch.enter(this);
             throw stringTooLong();
         }
         return utf16String;
@@ -198,13 +201,16 @@ public abstract class NIOBufferUTF8SliceNode extends NIOBufferAccessNode {
         return slicedData;
     }
 
-    protected byte[] copyBufferSliceToByteArray(Object buffer, int byteOffset, int start, int length, InteropLibrary interop) {
+    protected byte[] copyBufferSliceToByteArray(Object buffer, int byteOffset, int start, int length, InteropLibrary interop, InlinedBranchProfile errorBranch) {
         try {
             byte[] copyBuffer = new byte[length];
             interop.readBuffer(buffer, (long) byteOffset + start, copyBuffer, 0, length);
             return copyBuffer;
-        } catch (InteropException iex) {
-            throw Errors.shouldNotReachHere(iex);
+        } catch (InvalidBufferOffsetException e) {
+            errorBranch.enter(this);
+            throw Errors.createRangeErrorInvalidBufferOffset();
+        } catch (UnsupportedMessageException e) {
+            throw Errors.shouldNotReachHere(e);
         }
     }
 

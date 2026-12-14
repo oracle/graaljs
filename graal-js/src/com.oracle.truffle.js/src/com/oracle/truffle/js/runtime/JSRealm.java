@@ -183,6 +183,7 @@ import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContext;
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextSnapshot;
 import com.oracle.truffle.js.runtime.builtins.asynccontext.JSAsyncContextVariable;
 import com.oracle.truffle.js.runtime.builtins.intl.JSCollator;
+import com.oracle.truffle.js.runtime.builtins.intl.JSCollatorObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormat;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDateTimeFormatObject;
 import com.oracle.truffle.js.runtime.builtins.intl.JSDisplayNames;
@@ -211,6 +212,7 @@ import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryGrowCallba
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryNotifyCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyMemoryWaitCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyModule;
+import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyStringLengthCheckCallback;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTable;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTag;
 import com.oracle.truffle.js.runtime.builtins.wasm.JSWebAssemblyTagObject;
@@ -574,17 +576,32 @@ public class JSRealm {
     private DateFormat jsShortTimeLocalFormat;
     private DateFormat jsDateToStringFormat;
 
+    private record LocaleCacheEntry<T>(Object locales, T value) {
+        private LocaleCacheEntry {
+            assert locales == Undefined.instance || locales instanceof TruffleString;
+        }
+
+        private static <T> T lookup(LocaleCacheEntry<T> entry, Object locales, TruffleString.EqualNode equalsNode) {
+            assert locales == Undefined.instance || locales instanceof TruffleString;
+            if (entry != null && (entry.locales() == locales ||
+                            (entry.locales() instanceof TruffleString cachedLocale && locales instanceof TruffleString locale && Strings.equals(equalsNode, cachedLocale, locale)))) {
+                return entry.value();
+            }
+            return null;
+        }
+    }
+
+    /** String.prototype.localeCompare collator with undefined options for the last cacheable locale. */
+    private LocaleCacheEntry<JSCollatorObject> collatorCache;
+
     public enum DateTimeFormatCacheType {
         DATE,
         TIME,
         DATE_TIME
     }
 
-    private record DateTimeFormatCacheEntry(Object locales, JSDateTimeFormatObject formatter) {
-    }
-
     /** Date.prototype.toLocale*String formatters with undefined options, one locale per type. */
-    private DateTimeFormatCacheEntry[] dateTimeFormatCache;
+    private LocaleCacheEntry<JSDateTimeFormatObject>[] dateTimeFormatCache;
 
     public static final long NANOSECONDS_PER_MILLISECOND = 1000000;
     public static final long NANOSECONDS_PER_SECOND = 1000 * NANOSECONDS_PER_MILLISECOND;
@@ -1044,6 +1061,7 @@ public class JSRealm {
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_grow_callback"), new JSWebAssemblyMemoryGrowCallback(this));
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_notify_callback"), new JSWebAssemblyMemoryNotifyCallback(this, context));
                 settersInterop.execute(wasmInterop.readMember(wasmObject, "mem_set_wait_callback"), new JSWebAssemblyMemoryWaitCallback(this, context));
+                settersInterop.execute(wasmInterop.readMember(wasmObject, "js_string_set_length_check_callback"), new JSWebAssemblyStringLengthCheckCallback());
             } catch (InteropException ex) {
                 throw Errors.shouldNotReachHere(ex);
             }
@@ -2887,6 +2905,7 @@ public class JSRealm {
         if (localTimeZoneId != null) {
             localTimeZoneId = getTimeZoneFromEnv();
         }
+        collatorCache = null;
         dateTimeFormatCache = null;
         initTimeOffsetAndRandom();
 
@@ -3512,24 +3531,26 @@ public class JSRealm {
         return foreignIteratorPrototype;
     }
 
+    public JSCollatorObject getCachedCollator(Object locales, TruffleString.EqualNode equalsNode) {
+        return LocaleCacheEntry.lookup(collatorCache, locales, equalsNode);
+    }
+
+    public void setCachedCollator(Object locales, JSCollatorObject collator) {
+        collatorCache = new LocaleCacheEntry<>(locales, collator);
+    }
+
     public JSDateTimeFormatObject getCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, TruffleString.EqualNode equalsNode) {
-        assert locales == Undefined.instance || locales instanceof TruffleString;
-        if (dateTimeFormatCache != null) {
-            DateTimeFormatCacheEntry entry = dateTimeFormatCache[type.ordinal()];
-            if (entry != null && (entry.locales() == locales ||
-                            (entry.locales() instanceof TruffleString cachedLocale && locales instanceof TruffleString locale && Strings.equals(equalsNode, cachedLocale, locale)))) {
-                return entry.formatter();
-            }
-        }
-        return null;
+        LocaleCacheEntry<JSDateTimeFormatObject> entry = dateTimeFormatCache == null ? null : dateTimeFormatCache[type.ordinal()];
+        return LocaleCacheEntry.lookup(entry, locales, equalsNode);
     }
 
     public void setCachedDateTimeFormat(DateTimeFormatCacheType type, Object locales, JSDateTimeFormatObject formatter) {
-        assert locales == Undefined.instance || locales instanceof TruffleString;
         if (dateTimeFormatCache == null) {
-            dateTimeFormatCache = new DateTimeFormatCacheEntry[DateTimeFormatCacheType.values().length];
+            @SuppressWarnings("unchecked")
+            var cache = (LocaleCacheEntry<JSDateTimeFormatObject>[]) new LocaleCacheEntry<?>[DateTimeFormatCacheType.values().length];
+            dateTimeFormatCache = cache;
         }
-        dateTimeFormatCache[type.ordinal()] = new DateTimeFormatCacheEntry(locales, formatter);
+        dateTimeFormatCache[type.ordinal()] = new LocaleCacheEntry<>(locales, formatter);
     }
 
     public DateFormat getJSDateISOFormat(double time) {

@@ -43,12 +43,14 @@ package com.oracle.truffle.js.test.instrumentation;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
 
 import org.graalvm.polyglot.PolyglotException;
 import org.junit.Test;
 
 import com.oracle.truffle.api.instrumentation.StandardTags;
 import com.oracle.truffle.api.instrumentation.Tag;
+import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.BinaryOperationTag;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.ReadElementTag;
@@ -91,6 +93,9 @@ public class AssignmentExpressions extends FineGrainedAccessTest {
     }
 
     private void assertConstWriteEvent(boolean local, boolean initialized, Class<? extends Tag> tag) {
+        // Check outside assertThrows; BCI also lacks the standard variable-write events.
+        assumeFalse("Variable-write events are not supported by the bytecode interpreter yet",
+                        JavaScriptLanguage.getJSContext(context).getLanguageOptions().bytecodeInterpreter());
         String declaration = "const x = 0;";
         String assignment = "x = (globalThis.rhsCalls++, 1);";
         String source = initialized ? declaration + assignment : assignment + declaration;

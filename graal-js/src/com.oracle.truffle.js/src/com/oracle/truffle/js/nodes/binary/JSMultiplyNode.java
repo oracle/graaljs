@@ -45,9 +45,11 @@ import java.util.Set;
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.bytecode.OperationProxy;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
@@ -63,6 +65,7 @@ import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 
+@OperationProxy.Proxyable
 @NodeInfo(shortName = "*")
 public abstract class JSMultiplyNode extends JSBinaryNode {
 
@@ -86,6 +89,7 @@ public abstract class JSMultiplyNode extends JSBinaryNode {
         return JSMultiplyNodeGen.create(left, right);
     }
 
+    @NeverDefault
     public static JSMultiplyNode create() {
         return (JSMultiplyNode) create(null, null);
     }
@@ -100,7 +104,7 @@ public abstract class JSMultiplyNode extends JSBinaryNode {
     }
 
     @Specialization(rewriteOn = ArithmeticException.class)
-    protected static int doInt(int a, int b) {
+    public static int doInt(int a, int b) {
         int result = Math.multiplyExact(a, b);
         if (hasPositiveConstantOperand(a, b)) {
             return result;
@@ -115,13 +119,13 @@ public abstract class JSMultiplyNode extends JSBinaryNode {
     }
 
     @Specialization
-    protected static double doDouble(double a, double b) {
+    public static double doDouble(double a, double b) {
         return a * b;
     }
 
     @Specialization
     @TruffleBoundary
-    protected static BigInt doBigInts(BigInt a, BigInt b) {
+    public static BigInt doBigInts(BigInt a, BigInt b) {
         try {
             return a.multiply(b);
         } catch (ArithmeticException ae) {
@@ -131,17 +135,17 @@ public abstract class JSMultiplyNode extends JSBinaryNode {
 
     @InliningCutoff
     @Specialization(guards = {"hasOverloadedOperators(a) || hasOverloadedOperators(b)"})
-    protected static Object doOverloaded(Object a, Object b,
+    public static Object doOverloaded(Object a, Object b,
                     @Cached("createNumeric(getOverloadedOperatorName())") JSOverloadedBinaryNode overloadedOperatorNode) {
         return overloadedOperatorNode.execute(a, b);
     }
 
-    protected static TruffleString getOverloadedOperatorName() {
+    public static TruffleString getOverloadedOperatorName() {
         return Strings.SYMBOL_STAR;
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = "doDouble")
-    protected static Object doGeneric(Object a, Object b,
+    public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSMultiplyNode nestedMultiplyNode,
                     @Cached JSToNumericNode toNumeric1Node,

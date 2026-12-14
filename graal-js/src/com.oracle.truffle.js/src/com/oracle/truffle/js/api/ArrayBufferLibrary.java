@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,7 +50,7 @@ import com.oracle.truffle.js.runtime.builtins.JSArrayBufferObject;
 
 /**
  * ArrayBuffer library provides operations on and information about JavaScript {@code ArrayBuffer}
- * objects.
+ * and {@code SharedArrayBuffer} objects.
  */
 @GenerateLibrary
 public abstract class ArrayBufferLibrary extends Library {
@@ -71,26 +71,39 @@ public abstract class ArrayBufferLibrary extends Library {
     }
 
     /**
-     * Returns {@code true} if the {@code object} is JavaScript {@code ArrayBuffer}, returns
-     * {@code false} otherwise.
+     * Returns {@code true} for JavaScript {@code ArrayBuffer} objects.
      */
     public boolean isArrayBuffer(Object object) {
-        return object instanceof JSArrayBufferObject;
+        return object instanceof JSArrayBufferObject && !(object instanceof JSArrayBufferObject.Shared);
     }
 
     /**
-     * Returns the content of the {@code arrayBuffer}. Throws {@code UnsupportedMessageException}
-     * when the receiver is not {@link #isArrayBuffer(Object)}. Returns {@code null} when
-     * {@code arrayBuffer} is detached. May also return {@code null} when {@code arrayBuffer} wraps
+     * Returns {@code true} for JavaScript {@code SharedArrayBuffer} objects.
+     */
+    public boolean isSharedArrayBuffer(Object object) {
+        return object instanceof JSArrayBufferObject.Shared;
+    }
+
+    /**
+     * Returns the contents of an {@code ArrayBuffer} or {@code SharedArrayBuffer}. For a resizable or
+     * growable buffer, the returned {@code ByteBuffer} can have a capacity larger than the
+     * {@linkplain #getByteLength(Object) current byte length}. Returns {@code null} for a detached
+     * {@code ArrayBuffer}. May also return {@code null} when an {@code ArrayBuffer} wraps a
      * non-JavaScript buffer.
+     *
+     * @throws UnsupportedMessageException if neither {@link #isArrayBuffer(Object)} nor
+     *             {@link #isSharedArrayBuffer(Object)} returns {@code true} for the receiver
      */
     public ByteBuffer getContents(@SuppressWarnings("unused") Object arrayBuffer) throws UnsupportedMessageException {
         throw UnsupportedMessageException.create();
     }
 
     /**
-     * Returns the byte length of the {@code arrayBuffer}. Throws
-     * {@code UnsupportedMessageException} when the receiver is not {@link #isArrayBuffer(Object)}.
+     * Returns the current byte length of an {@code ArrayBuffer} or {@code SharedArrayBuffer}. A
+     * detached {@code ArrayBuffer} has byte length zero.
+     *
+     * @throws UnsupportedMessageException if neither {@link #isArrayBuffer(Object)} nor
+     *             {@link #isSharedArrayBuffer(Object)} returns {@code true} for the receiver
      */
     public int getByteLength(@SuppressWarnings("unused") Object arrayBuffer) throws UnsupportedMessageException {
         throw UnsupportedMessageException.create();

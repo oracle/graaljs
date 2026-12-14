@@ -168,6 +168,13 @@ public final class JSModuleNamespace extends JSNonProxy {
         return ns.getModuleExportsList().containsKey(name);
     }
 
+    @TruffleBoundary
+    @Override
+    public boolean hasProperty(JSDynamicObject thisObj, long index) {
+        var ns = (JSModuleNamespaceObject) thisObj;
+        return ns.getModuleExportsList().containsKey(Strings.fromLong(index));
+    }
+
     @Override
     @TruffleBoundary
     public boolean hasOwnProperty(JSDynamicObject thisObj, Object key) {

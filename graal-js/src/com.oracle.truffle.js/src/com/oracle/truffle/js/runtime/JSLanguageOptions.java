@@ -44,6 +44,7 @@ import org.graalvm.options.OptionValues;
 import org.graalvm.polyglot.SandboxPolicy;
 
 import com.oracle.truffle.api.CompilerAsserts;
+import com.oracle.truffle.api.bytecode.BytecodeConfig;
 import com.oracle.truffle.js.runtime.JSContextOptions.ForeignObjectPrototypeMode;
 import com.oracle.truffle.js.runtime.JSContextOptions.UnhandledRejectionsTrackingMode;
 
@@ -134,7 +135,12 @@ public record JSLanguageOptions(
                 boolean errorStackAccessor,
                 boolean stackTraceAPI,
                 boolean worker,
-                String locale) {
+                String locale,
+                BytecodeConfig bytecodeConfig) {
+
+    public boolean bytecodeInterpreter() {
+        return bytecodeConfig != null;
+    }
 
     public boolean hasForeignObjectPrototype() {
         return foreignObjectPrototypeMode != ForeignObjectPrototypeMode.NONE;
@@ -225,6 +231,7 @@ public record JSLanguageOptions(
         boolean stackTraceAPI = options.isStackTraceAPI();
         boolean worker = options.isWorker();
         String locale = options.getLocale();
+        BytecodeConfig bytecodeConfig = options.getBytecodeConfig();
 
         return new JSLanguageOptions(
                         ecmascriptVersion,
@@ -305,7 +312,8 @@ public record JSLanguageOptions(
                         errorStackAccessor,
                         stackTraceAPI,
                         worker,
-                        locale);
+                        locale,
+                        bytecodeConfig);
     }
 
 }

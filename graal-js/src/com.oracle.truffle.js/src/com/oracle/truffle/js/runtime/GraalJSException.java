@@ -49,6 +49,9 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.RootCallTarget;
 import com.oracle.truffle.api.TruffleStackTrace;
 import com.oracle.truffle.api.TruffleStackTraceElement;
+import com.oracle.truffle.api.bytecode.BytecodeFrame;
+import com.oracle.truffle.api.bytecode.ContinuationRootNode;
+import com.oracle.truffle.api.bytecode.Instruction.Argument;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -67,6 +70,7 @@ import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.utilities.TriState;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JSGuards;
+import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.nodes.promise.PerformPromiseAllNode.PromiseAllMarkerRootNode;
 import com.oracle.truffle.js.nodes.promise.PromiseReactionJobNode.PromiseReactionJobRootNode;
@@ -111,6 +115,12 @@ public abstract class GraalJSException extends AbstractTruffleException {
         this.location = location;
         this.stackTraceLimit = stackTraceLimit;
         this.jsStackTrace = stackTraceLimit == 0 ? EMPTY_STACK_TRACE : null;
+    }
+
+    public final void setSourceLocationIfAbsent(SourceSection sourceLocation) {
+        if (!(location instanceof SourceSection)) {
+            this.location = sourceLocation;
+        }
     }
 
     protected static <T extends GraalJSException> T fillInStackTrace(T exception, boolean capture, JSDynamicObject skipFramesUpTo, boolean customSkip) {
@@ -298,6 +308,9 @@ public abstract class GraalJSException extends AbstractTruffleException {
                 return STACK_FRAME_SKIP;
             }
             SourceSection sourceSection = callNode.getEncapsulatingSourceSection();
+            if (sourceSection == null && callNode.getRootNode() instanceof JSBytecodeRootNode bytecodeRoot) {
+                sourceSection = bytecodeRoot.ensureSourceSection();
+            }
             if (sourceSection == null) {
                 return STACK_FRAME_SKIP;
             }
@@ -319,6 +332,122 @@ public abstract class GraalJSException extends AbstractTruffleException {
             return (callTarget instanceof RootCallTarget) ? ((RootCallTarget) callTarget).getRootNode() : null;
         }
 
+        private static Object[] getElementFrameArguments(TruffleStackTraceElement element) {
+            return element.getFrame() == null ? null : element.getFrame().getArguments();
+        }
+
+        private static BytecodeFrame getBytecodeFrame(TruffleStackTraceElement element, RootNode rootNode) {
+            // Synthetic async parents have a saved JS frame but no bytecode index.
+            return rootNode instanceof JSBytecodeRootNode && element.hasBytecodeIndex() ? BytecodeFrame.get(element) : null;
+        }
+
+        private static boolean isBytecodeCall(BytecodeFrame bytecodeFrame) {
+            Class<?> operation = bytecodeFrame.getLocation().getInstruction().getDescriptor().getOperationClass();
+            return operation != null && JSBytecodeRootNode.CallWithSource.class.isAssignableFrom(operation);
+        }
+
+        private static SourceSection getBytecodeTargetSourceSection(BytecodeFrame bytecodeFrame, RootNode rootNode) {
+            int sourceIndex = -1;
+            int sourceLength = 0;
+            TruffleString propertyKey = null;
+            for (var argument : bytecodeFrame.getLocation().getInstruction().getArguments()) {
+                if (argument.getName().equals("functionSourceIndex")) {
+                    sourceIndex = bytecodeArgumentAsInt(argument, sourceIndex);
+                } else if (argument.getName().equals("functionSourceLength")) {
+                    sourceLength = bytecodeArgumentAsInt(argument, sourceLength);
+                } else if (argument.getName().equals("propertyKey") && argument.getKind() == Argument.Kind.CONSTANT && argument.asConstant() instanceof TruffleString key) {
+                    propertyKey = key;
+                }
+            }
+            SourceSection rootSourceSection = rootNode.getSourceSection();
+            if (sourceIndex >= 0 && sourceLength > 0 && rootSourceSection != null) {
+                Source source = rootSourceSection.getSource();
+                if (propertyKey != null) {
+                    // For a named invoke, match the final .name at the known end of the callee.
+                    // Delimiters inside the receiver (e.g. obj["("].m) are irrelevant.
+                    String name = Strings.toJavaString(propertyKey);
+                    int dot = sourceIndex + sourceLength - name.length() - 1;
+                    CharSequence chars = source.getCharacters();
+                    if (dot > sourceIndex && chars.charAt(dot) == '.' && name.contentEquals(chars.subSequence(dot + 1, sourceIndex + sourceLength))) {
+                        // An optional member read reports the start of the call, as on the AST.
+                        return chars.charAt(dot - 1) == '?' ? null : source.createSection(sourceIndex, dot - sourceIndex);
+                    }
+                }
+                String code = source.createSection(sourceIndex, sourceLength).getCharacters().toString();
+                int targetLength = bytecodeCallSiteTargetLength(code);
+                if (targetLength == 0) {
+                    return null;
+                }
+                return source.createSection(sourceIndex, targetLength >= 0 ? targetLength : sourceLength);
+            }
+            return null;
+        }
+
+        private static int bytecodeCallSiteTargetLength(String code) {
+            String stripped = code.strip();
+            int leadingWhitespace = code.indexOf(stripped);
+            if (stripped.isEmpty() || isIdentifierName(stripped)) {
+                return 0;
+            }
+            int lastTopLevelDot = -1;
+            int lastTopLevelBracket = -1;
+            int parenDepth = 0;
+            int bracketDepth = 0;
+            for (int i = 0; i < code.length(); i++) {
+                char ch = code.charAt(i);
+                if (ch == '(') {
+                    parenDepth++;
+                } else if (ch == ')') {
+                    parenDepth--;
+                } else if (ch == '[') {
+                    if (parenDepth == 0 && bracketDepth == 0) {
+                        lastTopLevelBracket = i;
+                    }
+                    bracketDepth++;
+                } else if (ch == ']') {
+                    bracketDepth--;
+                } else if (ch == '.' && parenDepth == 0 && bracketDepth == 0) {
+                    lastTopLevelDot = i;
+                }
+            }
+            int targetLength = Math.max(lastTopLevelDot, lastTopLevelBracket);
+            if (targetLength > 0 && code.charAt(targetLength - 1) == '?') {
+                targetLength--;
+            }
+            return targetLength >= leadingWhitespace ? targetLength : -1;
+        }
+
+        private static boolean isIdentifierName(String code) {
+            if (!Character.isJavaIdentifierStart(code.charAt(0))) {
+                return false;
+            }
+            for (int i = 1; i < code.length(); i++) {
+                if (!Character.isJavaIdentifierPart(code.charAt(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static int bytecodeArgumentAsInt(Argument argument, int defaultValue) {
+            return switch (argument.getKind()) {
+                case INTEGER -> argument.asInteger();
+                case CONSTANT -> argument.asConstant() instanceof Integer value ? value : defaultValue;
+                default -> defaultValue;
+            };
+        }
+
+        private static Object[] getFrameArguments(TruffleStackTraceElement element, BytecodeFrame bytecodeFrame) {
+            if (bytecodeFrame != null) {
+                Object[] arguments = new Object[bytecodeFrame.getArgumentCount()];
+                for (int i = 0; i < arguments.length; i++) {
+                    arguments[i] = bytecodeFrame.getArgument(i);
+                }
+                return arguments;
+            }
+            return getElementFrameArguments(element);
+        }
+
         public boolean visitFrame(TruffleStackTraceElement element) {
             Node callNode = element.getLocation();
             if (first) {
@@ -327,26 +456,36 @@ public abstract class GraalJSException extends AbstractTruffleException {
                     callNode = originatingNode;
                 }
             }
+            RootNode elementRootNode = rootNode(element);
+            JSBytecodeRootNode continuationSourceRootNode = null;
+            if (elementRootNode instanceof ContinuationRootNode continuationRootNode && continuationRootNode.getSourceRootNode() instanceof JSBytecodeRootNode bytecodeRootNode &&
+                            !bytecodeRootNode.getFunctionData().isAsync()) {
+                continuationSourceRootNode = bytecodeRootNode;
+            }
             if (callNode == null) {
-                callNode = rootNode(element);
+                callNode = continuationSourceRootNode != null ? continuationSourceRootNode : elementRootNode;
             }
 
             // this check for code style analyzers
             if (callNode != null) {
-                switch (stackFrameType(callNode)) {
+                switch (continuationSourceRootNode != null ? STACK_FRAME_JS : stackFrameType(callNode)) {
                     case STACK_FRAME_JS: {
-                        RootNode rootNode = callNode.getRootNode();
+                        RootNode rootNode = continuationSourceRootNode != null ? continuationSourceRootNode : callNode.getRootNode();
                         assert JSRuntime.isJSRootNode(rootNode);
-                        final Object[] arguments;
+                        BytecodeFrame bytecodeFrame = getBytecodeFrame(element, rootNode);
+                        if (continuationSourceRootNode != null && bytecodeFrame == null) {
+                            return true;
+                        }
+                        final Object[] arguments = getFrameArguments(element, bytecodeFrame);
+                        SourceSection bytecodeSourceSection = bytecodeFrame == null ? null : bytecodeFrame.getLocation().ensureSourceInformation().getSourceLocation();
+                        boolean bytecodeCall = bytecodeFrame != null && isBytecodeCall(bytecodeFrame);
+                        SourceSection bytecodeTargetSourceSection = bytecodeCall ? getBytecodeTargetSourceSection(bytecodeFrame, rootNode) : null;
                         int promiseIndex = -1;
-                        if (element.getFrame() == null) {
+                        if (arguments == null) {
                             break;
-                        } else if (JSRuntime.isJSFunctionRootNode(rootNode)) {
-                            arguments = element.getFrame().getArguments();
-                        } else if (((JavaScriptRootNode) rootNode).isResumption()) {
-                            arguments = element.getFrame().getArguments();
+                        } else if (JSRuntime.isJSFunctionRootNode(rootNode) || ((JavaScriptRootNode) rootNode).isResumption()) {
+                            // regular function/resumption frame
                         } else if (rootNode instanceof PromiseAllMarkerRootNode) {
-                            arguments = element.getFrame().getArguments();
                             if (JSArguments.getUserArgumentCount(arguments) > 0) {
                                 Object promiseIndexArg = JSArguments.getUserArgument(arguments, 0);
                                 if (promiseIndexArg instanceof Integer) {
@@ -377,11 +516,12 @@ public abstract class GraalJSException extends AbstractTruffleException {
                                 return true;
                             }
                             if (!skippingFrames) {
-                                if (functionData.isAsync() && !functionData.isGenerator() && JSRuntime.isJSFunctionRootNode(rootNode)) {
+                                if (!async && rootNode instanceof FunctionRootNode && functionData.isAsync() && !functionData.isGenerator()) {
                                     // async function calls produce two frames, skip one
                                     return true;
                                 }
-                                stackTrace.add(processJSFrame(rootNode, callNode, thisObj, function, inStrictMode, inNashornMode, async, promiseIndex));
+                                stackTrace.add(processJSFrame(rootNode, callNode, bytecodeSourceSection, bytecodeCall, bytecodeTargetSourceSection, thisObj, function, inStrictMode, inNashornMode,
+                                                async, promiseIndex));
                             }
                         }
                         break;
@@ -405,13 +545,16 @@ public abstract class GraalJSException extends AbstractTruffleException {
 
     }
 
-    private static JSStackTraceElement processJSFrame(RootNode rootNode, Node node, Object thisObj, JSFunctionObject functionObj, boolean inStrictMode, boolean inNashornMode, boolean async,
-                    int promiseIndex) {
+    private static JSStackTraceElement processJSFrame(RootNode rootNode, Node node, SourceSection bytecodeSourceSection, boolean bytecodeCall, SourceSection bytecodeTargetSourceSection,
+                    Object thisObj, JSFunctionObject functionObj, boolean inStrictMode, boolean inNashornMode, boolean async, int promiseIndex) {
         Node callNode = node;
-        while (callNode.getSourceSection() == null) {
-            callNode = callNode.getParent();
+        SourceSection callNodeSourceSection = bytecodeSourceSection;
+        if (callNodeSourceSection == null) {
+            while (callNode.getSourceSection() == null) {
+                callNode = callNode.getParent();
+            }
+            callNodeSourceSection = callNode.getSourceSection();
         }
-        SourceSection callNodeSourceSection = callNode.getSourceSection();
         Source source = callNodeSourceSection.getSource();
 
         TruffleString fileName = getFileName(source);
@@ -433,7 +576,9 @@ public abstract class GraalJSException extends AbstractTruffleException {
         }
         SourceSection targetSourceSection = null;
         if (!inNashornMode) { // for V8
-            if (callNode instanceof JavaScriptFunctionCallNode) {
+            if (bytecodeCall) {
+                targetSourceSection = bytecodeTargetSourceSection;
+            } else if (callNode instanceof JavaScriptFunctionCallNode) {
                 Node target = ((JavaScriptFunctionCallNode) callNode).getTarget();
                 targetSourceSection = target == null ? null : target.getSourceSection();
             }
@@ -478,7 +623,7 @@ public abstract class GraalJSException extends AbstractTruffleException {
         String code = callNodeSourceSection.getCharacters().toString();
 
         // skip code for the target
-        if (targetSourceSection != null) {
+        if (targetSourceSection != null && targetSourceSection != callNodeSourceSection) {
             String targetCode = targetSourceSection.getCharacters().toString();
             int index = code.indexOf(targetCode);
             if (index != -1) {

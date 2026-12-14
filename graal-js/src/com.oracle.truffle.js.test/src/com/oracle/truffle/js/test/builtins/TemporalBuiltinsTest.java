@@ -47,6 +47,8 @@ import static com.oracle.truffle.js.runtime.JSContextOptions.TEMPORAL_NAME;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.time.ZoneId;
+
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Value;
@@ -62,6 +64,38 @@ public class TemporalBuiltinsTest extends JSTest {
 
     private static Context getJSContext() {
         return JSTest.newContextBuilder(ID).option("js.temporal", "true").option("js.locale", "en").build();
+    }
+
+    @Test
+    public void testSystemTimeZoneIdentifier() {
+        String[][] zones = {
+                        {"Z", "UTC"},
+                        {"UT", "UTC"},
+                        {"Etc/UTC", "UTC"},
+                        {"GMT", "UTC"},
+                        {"US/Eastern", "America/New_York"},
+                        {"Etc/GMT+5", "Etc/GMT+5"},
+                        {"UTC+05:30", "+05:30"},
+                        {"GMT+05:30", "+05:30"},
+                        {"+05:30", "+05:30"}
+        };
+        for (String[] zone : zones) {
+            try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").timeZone(ZoneId.of(zone[0])).build()) {
+                assertEquals(zone[0], zone[1], context.eval(ID, "Temporal.Now.timeZoneId()").asString());
+                assertTrue(context.eval(ID, "Temporal.Now.zonedDateTimeISO().toString()").asString().endsWith("[" + zone[1] + "]"));
+                assertEquals(zone[0], zone[1], context.eval(ID, "Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(Temporal.Now.timeZoneId()).timeZoneId").asString());
+            }
+        }
+    }
+
+    @Test
+    public void testSystemTimeZoneWithSubMinuteOffset() {
+        try (Context context = newContextBuilder(ID).option(TEMPORAL_NAME, "true").timeZone(ZoneId.of("+05:30:45")).build()) {
+            assertEquals("+05:31", context.eval(ID, "Temporal.Now.timeZoneId()").asString());
+            assertEquals("+05:31", context.eval(ID, "Temporal.Now.zonedDateTimeISO().offset").asString());
+            assertEquals("1970-01-01T05:31:00+05:31[+05:31]",
+                            context.eval(ID, "Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(Temporal.Now.timeZoneId()).toString()").asString());
+        }
     }
 
     private static void validatePlainTime(Context ctx, long hour, long minute, long second, long millisecond, long microsecond,

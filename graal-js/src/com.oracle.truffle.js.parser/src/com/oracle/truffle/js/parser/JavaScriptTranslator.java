@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -57,15 +57,20 @@ import com.oracle.truffle.js.runtime.builtins.JSFunctionData;
 import com.oracle.truffle.js.runtime.objects.JSModuleData;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 
-public final class JavaScriptTranslator extends GraalJSTranslator {
+public final class JavaScriptTranslator {
 
-    private JavaScriptTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source, List<String> argumentNames, int prologLength, Environment environment,
-                    boolean isParentStrict, ScriptOrModule scriptOrModule) {
-        super(lc, factory, context, source, argumentNames, prologLength, environment, isParentStrict, scriptOrModule);
+    private static Translator newTranslator(LexicalContext lc, NodeFactory factory, JSContext context, Source source,
+                    List<String> argumentNames, int prologLength, Environment env, boolean isParentStrict, ScriptOrModule script) {
+        return context.getLanguageOptions().bytecodeInterpreter()
+                        ? new BytecodeTranslator(lc, factory, context, source, argumentNames, prologLength, env, isParentStrict, script)
+                        : new GraalJSTranslator(lc, factory, context, source, argumentNames, prologLength, env, isParentStrict, script);
     }
 
-    private JavaScriptTranslator(NodeFactory factory, JSContext context, Source source, int prologLength, Environment environment, boolean isParentStrict, ScriptOrModule scriptOrModule) {
-        this(new LexicalContext(), factory, context, source, null, prologLength, environment, isParentStrict, scriptOrModule);
+    private static Translator newTranslator(NodeFactory factory, JSContext context, Source source,
+                    int prologLength, Environment env, boolean isParentStrict, ScriptOrModule script) {
+        return context.getLanguageOptions().bytecodeInterpreter()
+                        ? new BytecodeTranslator(factory, context, source, prologLength, env, isParentStrict, script)
+                        : new GraalJSTranslator(factory, context, source, prologLength, env, isParentStrict, script);
     }
 
     public static ScriptNode translateScript(NodeFactory factory, JSContext context, Source source, boolean isParentStrict, String prologue, String epilogue) {
@@ -75,23 +80,24 @@ public final class JavaScriptTranslator extends GraalJSTranslator {
     public static ScriptNode translateScript(NodeFactory factory, JSContext context, Source source, boolean isParentStrict, String prologue,
                     String epilogue, List<String> argumentNames) {
         ScriptOrModule script = factory.createScript(context, source);
-        return translateScript(factory, context, null, source, isParentStrict, false, false, null, prologue, epilogue, argumentNames, script);
+        return translateScript(factory, context, null, source, isParentStrict, false, false, false, null, prologue, epilogue, argumentNames, script);
     }
 
     public static ScriptNode translateEvalScript(NodeFactory factory, JSContext context, Source source, boolean isParentStrict, DirectEvalContext directEval, ScriptOrModule activeScriptOrModule) {
         Environment parentEnv = directEval == null ? null : directEval.env;
         EvalEnvironment env = new EvalEnvironment(parentEnv, factory, context, directEval != null);
         boolean evalInFunction = parentEnv != null && (parentEnv.function() == null || !parentEnv.function().isGlobal());
-        return translateScript(factory, context, env, source, isParentStrict, true, evalInFunction, directEval, "", "", null, activeScriptOrModule);
+        return translateScript(factory, context, env, source, isParentStrict, true, evalInFunction, false, directEval, "", "", null, activeScriptOrModule);
     }
 
     public static ScriptNode translateInlineScript(NodeFactory factory, JSContext context, Environment env, Source source, boolean isParentStrict, ScriptOrModule activeScriptOrModule) {
         boolean evalInFunction = env != null && env.getParent() != null;
-        return translateScript(factory, context, env, source, isParentStrict, true, evalInFunction, null, "", "", null, activeScriptOrModule);
+        return translateScript(factory, context, env, source, isParentStrict, true, evalInFunction, true, null, "", "", null, activeScriptOrModule);
     }
 
     private static ScriptNode translateScript(NodeFactory factory, JSContext context, Environment env, Source source, boolean isParentStrict,
-                    boolean isEval, boolean evalInFunction, DirectEvalContext directEval, String prologue, String epilogue, List<String> argumentNames, ScriptOrModule activeScriptOrModule) {
+                    boolean isEval, boolean evalInFunction, boolean isInline, DirectEvalContext directEval, String prologue, String epilogue, List<String> argumentNames,
+                    ScriptOrModule activeScriptOrModule) {
         Scope parentScope = directEval == null ? null : directEval.scope;
         FunctionNode parserFunctionNode = GraalJSParserHelper.parseScript(context, source, context.getParserOptions().withStrict(isParentStrict), isEval, evalInFunction, parentScope, prologue,
                         epilogue, argumentNames);
@@ -101,8 +107,13 @@ public final class JavaScriptTranslator extends GraalJSTranslator {
             lc.push(directEval.enclosingClass);
         }
         ScriptOrModule script = activeScriptOrModule != null ? activeScriptOrModule : factory.createScript(context, source);
-        JavaScriptTranslator translator = new JavaScriptTranslator(lc, factory, context, src, argumentNames, prologue.length(), env, isParentStrict, script);
-        return translator.translateScript(parserFunctionNode);
+        boolean sourceWideBytecode = context.getLanguageOptions().bytecodeInterpreter() && !isInline;
+        if (sourceWideBytecode) {
+            return BytecodeSourceUnit.createScript(factory, context, source, src, isParentStrict, isEval, evalInFunction, directEval, prologue, epilogue,
+                            argumentNames, script, parserFunctionNode);
+        }
+        Translator translator = newTranslator(lc, factory, context, src, argumentNames, prologue.length(), env, isParentStrict, script);
+        return translateScript(translator, parserFunctionNode);
     }
 
     private static Source applyExplicitSourceURL(Source source, FunctionNode parserFunctionNode) {
@@ -124,38 +135,38 @@ public final class JavaScriptTranslator extends GraalJSTranslator {
     public static ScriptNode translateFunction(NodeFactory factory, JSContext context, Environment env, Source source, int prologLength, boolean isParentStrict,
                     com.oracle.js.parser.ir.FunctionNode rootNode) {
         ScriptOrModule script = factory.createScript(context, source);
-        return new JavaScriptTranslator(factory, context, source, prologLength, env, isParentStrict, script).translateScript(rootNode);
+        Translator translator = newTranslator(factory, context, source, prologLength, env, isParentStrict, script);
+        return translateScript(translator, rootNode);
     }
 
     public static JSModuleData translateModule(NodeFactory factory, JSContext context, Source source) {
         FunctionNode parsed = GraalJSParserHelper.parseModule(context, source, context.getParserOptions().withStrict(true));
         JSModuleData moduleData = new JSModuleData(parsed.getModule(), context, source);
-        JavaScriptTranslator translator = new JavaScriptTranslator(factory, context, source, 0, null, true, moduleData);
-        return translator.translateModule(parsed, moduleData);
+        if (context.getLanguageOptions().bytecodeInterpreter()) {
+            BytecodeSourceUnit.createModule(factory, context, source, moduleData, parsed);
+            return moduleData;
+        }
+        Translator translator = newTranslator(factory, context, source, 0, null, true, moduleData);
+        return translateModule(translator, parsed, moduleData);
     }
 
-    private ScriptNode translateScript(FunctionNode functionNode) {
+    private static ScriptNode translateScript(Translator translator, FunctionNode functionNode) {
         if (!functionNode.isScript()) {
             throw new IllegalArgumentException("root function node is not a script");
         }
-        JSFunctionExpressionNode functionExpression = (JSFunctionExpressionNode) transformFunction(functionNode);
+        JSFunctionExpressionNode functionExpression = (JSFunctionExpressionNode) translator.transformFunction(functionNode);
         JSFunctionData functionData = functionExpression.getFunctionData();
         ScriptNode script = ScriptNode.fromFunctionData(functionData);
         return script;
     }
 
-    private JSModuleData translateModule(com.oracle.js.parser.ir.FunctionNode functionNode, JSModuleData moduleData) {
+    private static JSModuleData translateModule(Translator translator, com.oracle.js.parser.ir.FunctionNode functionNode, JSModuleData moduleData) {
         if (!functionNode.isModule()) {
             throw new IllegalArgumentException("root function node is not a module");
         }
-        JSFunctionExpressionNode functionExpression = (JSFunctionExpressionNode) transformFunction(functionNode);
+        JSFunctionExpressionNode functionExpression = (JSFunctionExpressionNode) translator.transformFunction(functionNode);
         JSFunctionData functionData = functionExpression.getFunctionData();
         moduleData.setFunctionData(functionData);
         return moduleData;
-    }
-
-    @Override
-    protected GraalJSTranslator newTranslator(Environment env, LexicalContext savedLC) {
-        return new JavaScriptTranslator(savedLC.copy(), factory, context, source, argumentNames, prologLength, env, false, activeScriptOrModule);
     }
 }

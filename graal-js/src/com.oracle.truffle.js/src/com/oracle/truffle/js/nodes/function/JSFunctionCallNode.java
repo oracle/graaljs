@@ -73,7 +73,9 @@ import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.nodes.RootNode;
 import com.oracle.truffle.api.profiles.BranchProfile;
 import com.oracle.truffle.api.profiles.ValueProfile;
+import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
+import com.oracle.truffle.api.utilities.TruffleWeakReference;
 import com.oracle.truffle.js.nodes.JSGuards;
 import com.oracle.truffle.js.nodes.JSNodeUtil;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
@@ -134,6 +136,15 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
     @NeverDefault
     public static JSFunctionCallNode createCall() {
         return create(false, false);
+    }
+
+    /**
+     * Creates a childless named call paired with a method-mode property read. Reads that fetch the
+     * actual callable, such as computed and super property reads, must use {@link #createCall()}.
+     */
+    @NeverDefault
+    public static JSFunctionCallNode createNamedCall(TruffleString propertyKey) {
+        return new ExecuteNamedCallNode(createFlags(false, false), propertyKey);
     }
 
     @NeverDefault
@@ -297,7 +308,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
                     } else if (function instanceof JSNoSuchMethodAdapter) {
                         c = insertAtFront(new JSNoSuchMethodAdapterCacheNode(), currentHead);
                     } else {
-                        c = insertAtFront(new GenericFallbackCacheNode(), dropCachedNodes(currentHead, hasCached));
+                        c = insertAtFront(new GenericFallbackCacheNode(isNew(flags)), dropCachedNodes(currentHead, hasCached));
                     }
                 }
                 assert c.getParent() != null;
@@ -716,7 +727,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         public final Object execute(VirtualFrame frame) {
             Object target = executeTarget(frame);
             Object receiver = evaluateReceiver(frame, target);
-            Object function = executeFunctionWithTarget(frame, target);
+            Object function = executeFunctionWithTarget(frame, target, receiver);
             // Note that the arguments must not be evaluated before the target.
             return executeCall(createArguments(frame, receiver, function));
         }
@@ -728,8 +739,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return functionTargetNode.evaluateTarget(frame);
         }
 
-        final Object executeFunctionWithTarget(VirtualFrame frame, Object target) {
-            return functionTargetNode.executeWithTarget(frame, target);
+        final Object executeFunctionWithTarget(VirtualFrame frame, Object target, Object receiver) {
+            return functionTargetNode.executeWithTarget(frame, target, receiver);
         }
 
         @Override
@@ -931,8 +942,33 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
+        public String expressionToString() {
+            SourceSection sourceSection = getSourceSection();
+            return sourceSection == null ? null : sourceSection.getCharacters().toString();
+        }
+
+        @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new ExecuteCallNode(flags);
+        }
+    }
+
+    static final class ExecuteNamedCallNode extends ExecuteCallNode {
+        private final TruffleString propertyKey;
+
+        ExecuteNamedCallNode(byte flags, TruffleString propertyKey) {
+            super(flags);
+            this.propertyKey = propertyKey;
+        }
+
+        @Override
+        protected Object getPropertyKey() {
+            return propertyKey;
+        }
+
+        @Override
+        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+            return new ExecuteNamedCallNode(flags, propertyKey);
         }
     }
 
@@ -1026,21 +1062,30 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
     private static final class FunctionInstanceCacheNode extends DirectJSFunctionCacheNode {
 
-        private final JSFunctionObject functionObj;
+        /**
+         * The cached function instance is only referenced weakly: a closure must not be kept alive
+         * (together with everything reachable from its lexical environment) just because a call
+         * site has seen it. Once the instance has died, this entry can never match again; it is
+         * replaced by a function data cache entry as soon as another instance of the same function
+         * is called (see {@link JSFunctionCallNode#specializeDirectCallInstance}).
+         */
+        private final TruffleWeakReference<JSFunctionObject> functionRef;
+        private final JSFunctionData functionData;
 
         FunctionInstanceCacheNode(JSFunctionObject functionObj, CallTarget callTarget, byte flags) {
             super(callTarget, flags);
-            this.functionObj = functionObj;
+            this.functionRef = new TruffleWeakReference<>(functionObj);
+            this.functionData = JSFunction.getFunctionData(functionObj);
         }
 
         @Override
         protected boolean accept(Object function) {
-            return functionObj == function;
+            return functionRef.get() == function;
         }
 
         @Override
         protected JSFunctionData getFunctionData() {
-            return JSFunction.getFunctionData(functionObj);
+            return functionData;
         }
 
         @Override
@@ -1802,8 +1847,10 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
      * Fallback (TypeError) and Java method/class/package.
      */
     private static class GenericFallbackCacheNode extends AbstractCacheNode {
+        private final boolean isNew;
 
-        GenericFallbackCacheNode() {
+        GenericFallbackCacheNode(boolean isNew) {
+            this.isNew = isNew;
             megamorphicCount.inc();
         }
 
@@ -1835,9 +1882,18 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
                     expressionStr = ((InvokeNode) callNode).functionTargetNode.expressionToString();
                 } else if (callNode instanceof CallNode) {
                     expressionStr = ((CallNode) callNode).functionNode.expressionToString();
+                } else if (callNode instanceof ExecuteCallNode) {
+                    expressionStr = callNode.expressionToString();
                 }
             }
-            return Errors.createTypeErrorNotAFunction(expressionStr != null ? expressionStr : function, this);
+            Object targetForError = expressionStr != null ? expressionStr : function;
+            if (isNew) {
+                JSContext context = getLanguage().getJSContext();
+                if (!context.isOptionNashornCompatibilityMode()) {
+                    return Errors.createTypeErrorNotAConstructor(targetForError, this, context);
+                }
+            }
+            return Errors.createTypeErrorNotAFunction(targetForError, this);
         }
     }
 

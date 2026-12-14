@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -41,10 +41,13 @@
 package com.oracle.truffle.js.nodes.control;
 
 import com.oracle.truffle.api.CallTarget;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.function.InternalCallNode;
 import com.oracle.truffle.js.runtime.JSArguments;
+import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.objects.Completion;
+import com.oracle.truffle.js.runtime.objects.Undefined;
 
 public class AwaitResumeNode extends JavaScriptBaseNode {
     private final boolean rejected;
@@ -66,6 +69,14 @@ public class AwaitResumeNode extends JavaScriptBaseNode {
         } else {
             resumptionValue = Completion.forNormal(result);
         }
-        return executeResumeNode.execute(asyncTarget, JSArguments.createResumeArguments(asyncContext, generator, resumptionValue));
+        if (getLanguageOptions().bytecodeInterpreter()) {
+            MaterializedFrame continuationFrame = JSFrameUtil.castMaterializedFrame(asyncContext);
+            executeResumeNode.execute(asyncTarget, new Object[]{continuationFrame, resumptionValue}, continuationFrame.getArguments());
+        } else {
+            executeResumeNode.execute(asyncTarget, JSArguments.createResumeArguments(asyncContext, generator, resumptionValue));
+        }
+        // The resumption target settles its own promise. Its result must not become the result of
+        // the internal await fulfillment/rejection handler.
+        return Undefined.instance;
     }
 }

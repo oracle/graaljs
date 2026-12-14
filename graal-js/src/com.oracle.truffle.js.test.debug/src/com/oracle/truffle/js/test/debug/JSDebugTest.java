@@ -45,6 +45,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeFalse;
 
 import java.io.File;
 import java.io.FileWriter;
@@ -112,52 +113,63 @@ public class JSDebugTest {
     }
 
     private static Source createFactorial() {
-        return Source.newBuilder("js", "function main() {\n" +
-                        "  res = fac(2);\n" + "  print(res);\n" +
-                        "  return res;\n" +
-                        "}\n" +
-                        "function fac(n) {\n" +
-                        "  if (n <= 1) {\n" +
-                        "    return 1;\n" + "  }\n" +
-                        "  nMinusOne = n - 1;\n" +
-                        "  nMOFact = fac(nMinusOne);\n" +
-                        "  res = n * nMOFact;\n" +
-                        "  return res;\n" + "}\n" +
-                        "main();\n", "factorial.js").buildLiteral();
+        return Source.newBuilder("js", """
+                        function main() {
+                          res = fac(2);
+                          print(res);
+                          return res;
+                        }
+                        function fac(n) {
+                          if (n <= 1) {
+                            return 1;
+                          }
+                          nMinusOne = n - 1;
+                          nMOFact = fac(nMinusOne);
+                          res = n * nMOFact;
+                          return res;
+                        }
+                        main();
+                        """, "factorial.js").buildLiteral();
     }
 
     private static Source createGlobalFactorial() {
-        return Source.newBuilder("js", "var f = 1;\n" +
-                        "function fac() {\n" +
-                        "  var n = 10;\n" +
-                        "  while (n > 1) {\n" +
-                        "    f *= n;\n" +
-                        "    n--;\n" +
-                        "  }\n" +
-                        "  return f;\n" +
-                        "}\n" +
-                        "fac();\n", "factorial.js").buildLiteral();
+        return Source.newBuilder("js", """
+                        var f = 1;
+                        function fac() {
+                          var n = 10;
+                          while (n > 1) {
+                            f *= n;
+                            n--;
+                          }
+                          return f;
+                        }
+                        fac();
+                        """, "factorial.js").buildLiteral();
     }
 
     private static Source createTestFor() {
-        return Source.newBuilder("js", "function testFor(n) {\n" +
-                        "  var res = 0;\n" +
-                        "  for (var i = 0; i < n; i++) {\n" +
-                        "    res = res + 1;\n" +
-                        "  }\n" +
-                        "  return res;\n" +
-                        "}\n" +
-                        "testFor(2);\n", "testFor.js").buildLiteral();
+        return Source.newBuilder("js", """
+                        function testFor(n) {
+                          var res = 0;
+                          for (var i = 0; i < n; i++) {
+                            res = res + 1;
+                          }
+                          return res;
+                        }
+                        testFor(2);
+                        """, "testFor.js").buildLiteral();
     }
 
     private static Source createTestDebuggerStmt() {
-        return Source.newBuilder("js", "function testDebuggerStmt(n) {\n" +
-                        "  var n = 2;\n" +
-                        "  while (n-- > 0) {\n" +
-                        "    debugger;\n" +
-                        "  }\n" +
-                        "}\n" +
-                        "testDebuggerStmt();\n", "testDebuggerStmt.js").buildLiteral();
+        return Source.newBuilder("js", """
+                        function testDebuggerStmt(n) {
+                          var n = 2;
+                          while (n-- > 0) {
+                            debugger;
+                          }
+                        }
+                        testDebuggerStmt();
+                        """, "testDebuggerStmt.js").buildLiteral();
     }
 
     private static Source createTestEnclosingScopeAccess() {
@@ -177,78 +189,81 @@ public class JSDebugTest {
     }
 
     private static Source createTestTypes() {
-        return Source.newBuilder("js", "function typesTest() {\n" +
-                        "    let a1 = [];\n" +
-                        "    let a2 = [1, 2, [3, 4]];\n" +
-                        "    let b1 = true;\n" +
-                        "    let b2 = false;\n" +
-                        "    let c1 = new TestClass();\n" +
-                        "    let i1 = 42;\n" +
-                        "    let i2 = 42.42;\n" +
-                        "    let i3 = 1000000000000000;\n" +
-                        "    let i4 = -0.0;\n" +
-                        "    let i5 = 1/i4;\n" +
-                        "    let i6 = 1/0.0;\n" +
-                        "    let i7 = 0.0/0.0;\n" +
-                        "    let i8 = Debug.createSafeInteger(4242);\n" +
-                        "    let i9 = 2**69;\n" +
-                        "    let bi1 = 42n;\n" +
-                        "    let bi2 = 42n**24n;\n" +
-                        "    let s1 = \"String\";\n" +
-                        "    let f1 = function pow2(x) {\n" +
-                        "        return x*x;\n" +
-                        "    };\n" +
-                        "    let d1 = new Date(Date.UTC(80, 0, 1, 10, 10, 10));\n" +
-                        "    let undef;\n" +
-                        "    let nul = null;\n" +
-                        "    let sy1 = Symbol();\n" +
-                        "    let sy2 = Symbol('symbolic');\n" +
-                        "    let o1 = {};\n" +
-                        "    let o2 = new Test();\n" +
-                        "    let o3 = {};\n" +
-                        "    o3.a = \"A\";\n" +
-                        "\n" +
-                        "    debugger;\n" +
-                        "}\n" +
-                        "\n" +
-                        "function Test() {\n" +
-                        "}\n" +
-                        "\n" +
-                        "class TestClass {\n" +
-                        "}\n" +
-                        "\n" +
-                        "typesTest();\n", "testTypes.js").buildLiteral();
+        return Source.newBuilder("js", """
+                        function typesTest() {
+                            let a1 = [];
+                            let a2 = [1, 2, [3, 4]];
+                            let b1 = true;
+                            let b2 = false;
+                            let c1 = new TestClass();
+                            let i1 = 42;
+                            let i2 = 42.42;
+                            let i3 = 1000000000000000;
+                            let i4 = -0.0;
+                            let i5 = 1/i4;
+                            let i6 = 1/0.0;
+                            let i7 = 0.0/0.0;
+                            let i8 = Debug.createSafeInteger(4242);
+                            let i9 = 2**69;
+                            let bi1 = 42n;
+                            let bi2 = 42n**24n;
+                            let s1 = "String";
+                            let f1 = function pow2(x) {
+                                return x*x;
+                            };
+                            let d1 = new Date(Date.UTC(80, 0, 1, 10, 10, 10));
+                            let undef;
+                            let nul = null;
+                            let sy1 = Symbol();
+                            let sy2 = Symbol('symbolic');
+                            let o1 = {};
+                            let o2 = new Test();
+                            let o3 = {};
+                            o3.a = "A";
+
+                            debugger;
+                        }
+
+                        function Test() {
+                        }
+
+                        class TestClass {
+                        }
+
+                        typesTest();
+                        """, "testTypes.js").buildLiteral();
     }
 
     private static Source createTestGettersSetters() {
-        return Source.newBuilder("js", "function gsTest() {\n" +
-                        "    let person = {\n" +
-                        "        firstName: 'Jimmy',\n" +
-                        "        lastName: 'Smith',\n" +
-                        "        numQueries: 0,\n" +
-                        "        get fullName() {\n" +
-                        "            this.numQueries++;\n" +
-                        "            return this.firstName + ' ' + this.lastName;\n" +
-                        "        },\n" +
-                        "        set fullName(name) {\n" +
-                        "            var words = name.toString().split(' ');\n" +
-                        "            this.firstName = words[0] || '';\n" +
-                        "            this.lastName = words[1] || '';\n" +
-                        "        },\n" +
-                        "        get justGet() {\n" +
-                        "            this.numQueries++;\n" +
-                        "            return \"Get for \" + this.firstName;\n" +
-                        "        },\n" +
-                        "        set justSet(firstName) {\n" +
-                        "            this.firstName = firstName;\n" +
-                        "        },\n" +
-                        "    }\n" +
-                        "    debugger;\n" +
-                        "    person.justSet = person.fullName + \" \" + person.justGet;\n" +
-                        "    person.fullName = person.justGet.length > 0 ? person.firstName : \"\";\n" +
-                        "    return person.fullName;\n" +
-                        "}" +
-                        "gsTest();", "gsTest.js").buildLiteral();
+        return Source.newBuilder("js", """
+                        function gsTest() {
+                            let person = {
+                                firstName: 'Jimmy',
+                                lastName: 'Smith',
+                                numQueries: 0,
+                                get fullName() {
+                                    this.numQueries++;
+                                    return this.firstName + ' ' + this.lastName;
+                                },
+                                set fullName(name) {
+                                    var words = name.toString().split(' ');
+                                    this.firstName = words[0] || '';
+                                    this.lastName = words[1] || '';
+                                },
+                                get justGet() {
+                                    this.numQueries++;
+                                    return "Get for " + this.firstName;
+                                },
+                                set justSet(firstName) {
+                                    this.firstName = firstName;
+                                },
+                            }
+                            debugger;
+                            person.justSet = person.fullName + " " + person.justGet;
+                            person.fullName = person.justGet.length > 0 ? person.firstName : "";
+                            return person.fullName;
+                        }\
+                        gsTest();""", "gsTest.js").buildLiteral();
     }
 
     private static File createGlobalFactorialFile() throws IOException {
@@ -304,6 +319,21 @@ public class JSDebugTest {
 
         checkStack(suspendedEvent.getTopStackFrame(), name, expectedFrame);
         return suspendedEvent;
+    }
+
+    /**
+     * Allows expression or statement source-section granularity for caller-return events. The
+     * expected column applies when the event has expression granularity. Do not use this for tests
+     * that set explicit column breakpoints.
+     */
+    private static SuspendedEvent checkStateExpressionOrStatement(SuspendedEvent suspendedEvent, String name, final int expectedLineNumber, final int expectedColumnNumber,
+                    final boolean expectedIsBefore, final String expectedExpression, final String expectedStatement, final String... expectedFrame) {
+        String actualCode = suspendedEvent.getSourceSection().getCharacters().toString();
+        if (actualCode.equals(expectedExpression)) {
+            return checkState(suspendedEvent, name, expectedLineNumber, expectedColumnNumber, expectedIsBefore, expectedExpression, expectedFrame);
+        }
+        Assert.assertEquals(expectedStatement, actualCode);
+        return checkState(suspendedEvent, name, expectedLineNumber, -1, expectedIsBefore, expectedStatement, expectedFrame);
     }
 
     private static void checkStack(DebugStackFrame frame, String name, String... expectedFrame) {
@@ -452,7 +482,7 @@ public class JSDebugTest {
                 event.prepareStepOver(1);
             });
             expectSuspended((SuspendedEvent event) -> {
-                checkState(event, "main", 2, false, "fac(2)");
+                checkStateExpressionOrStatement(event, "main", 2, 14, false, "fac(2)", "res = fac(2)");
                 event.prepareStepOut(1);
             });
             expectSuspended((SuspendedEvent event) -> {
@@ -1214,6 +1244,9 @@ public class JSDebugTest {
 
     @Test
     public void testMisplacedLineBreakpoints() throws Throwable {
+        String bciOption = System.getProperty("polyglot." + JSContextOptions.USE_BCI_NAME, JSContextOptions.USE_BCI.getDefaultValue());
+        assumeFalse("Requires AST block source sections", !bciOption.equalsIgnoreCase("false"));
+
         final String source = "// A comment\n" +                  // 1
                         "function invocable(n) {\n" +
                         "  R2_R3_R25_if (n <= 1) {\n" +
@@ -1244,6 +1277,50 @@ public class JSDebugTest {
                         "\n";
 
         tester.assertLineBreakpointsResolution(source, "R", "js");
+    }
+
+    @Test
+    public void testMisplacedLineBreakpointsExceptThenBlockEnd() throws Throwable {
+        final String source = "// A comment\n" +                  // 1
+                        "function invocable(n) {\n" +
+                        "  R2_R3_R25_if (n <= 1) {\n" +
+                        "    R4_var fce = function() {\n" +
+                        "      R5_one = 1;\n" +             // 5
+                        "      R6-7_return one;\n" +
+                        "    };\n" +
+                        "    R8_return fce;\n" +
+                        "  } else {\n" +
+                        "    // A comment\n" +              // 10
+                        "    \n" +
+                        "        R10-14_var fce2\n" +
+                        "             = \n" +
+                        "               function() {\n" +
+                        "      \n" +                        // 15
+                        "      R15-18_one \n" +
+                        "          = \n" +
+                        "            2;\n" +
+                        "      \n" +
+                        "      R19-21_return one + 1;\n" +  // 20
+                        "    };\n" +
+                        "    R22-24_return fce2;\n" +
+                        "    \n" +
+                        "  }\n" +
+                        "}\n" +                             // 25
+                        "R1_R26-28_var res = invocable(1)() + invocable(2)();\n" +
+                        "// return res;\n" +
+                        "\n";
+
+        tester.assertLineBreakpointsResolution(source, new DebuggerTester.PositionPredicate() {
+            @Override
+            public boolean testLine(int line) {
+                return line != 9;
+            }
+
+            @Override
+            public boolean testLineColumn(int line, int column) {
+                return true;
+            }
+        }, "R", "js");
     }
 
     @Test
@@ -1345,7 +1422,7 @@ public class JSDebugTest {
             });
             // After the getter
             expectSuspended((SuspendedEvent event) -> {
-                checkState(event, "gsTest", 24, 36, false, "person.fullName",
+                checkStateExpressionOrStatement(event, "gsTest", 24, 36, false, "person.fullName", "person.justSet = person.fullName + \" \" + person.justGet",
                                 "person", "{firstName: \"Jimmy\", lastName: \"Smith\", numQueries: 1, fullName: accessor, justGet: accessor, justSet: accessor}");
                 event.prepareStepInto(1);
             });
@@ -1362,7 +1439,7 @@ public class JSDebugTest {
             });
             // After the getter
             expectSuspended((SuspendedEvent event) -> {
-                checkState(event, "gsTest", 24, 59, false, "person.justGet",
+                checkStateExpressionOrStatement(event, "gsTest", 24, 59, false, "person.justGet", "person.justSet = person.fullName + \" \" + person.justGet",
                                 "person", "{firstName: \"Jimmy\", lastName: \"Smith\", numQueries: 2, fullName: accessor, justGet: accessor, justSet: accessor}");
                 event.prepareStepInto(1);
             });
@@ -1404,7 +1481,7 @@ public class JSDebugTest {
                 event.prepareStepOver(1);
             });
             expectSuspended((SuspendedEvent event) -> {
-                checkState(event, "gsTest", 26, 26, false, "person.fullName",
+                checkStateExpressionOrStatement(event, "gsTest", 26, 26, false, "person.fullName", "return person.fullName;",
                                 "person", "{firstName: \"Jimmy\", lastName: \"Smith\", numQueries: 4, fullName: accessor, justGet: accessor, justSet: accessor}");
                 event.prepareStepOver(1);
             });

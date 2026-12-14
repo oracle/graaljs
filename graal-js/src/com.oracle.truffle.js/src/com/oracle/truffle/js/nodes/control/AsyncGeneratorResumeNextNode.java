@@ -44,7 +44,9 @@ import java.util.ArrayDeque;
 
 import com.oracle.truffle.api.CallTarget;
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.exception.AbstractTruffleException;
+import com.oracle.truffle.api.frame.MaterializedFrame;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.ConditionProfile;
@@ -95,10 +97,12 @@ public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
         this.asyncGeneratorResolveNode = AsyncGeneratorResolveNode.create(context);
     }
 
+    @NeverDefault
     public static AsyncGeneratorResumeNextNode create(JSContext context) {
         return new AsyncGeneratorResumeNextNode.WithCall(context);
     }
 
+    @NeverDefault
     public static AsyncGeneratorResumeNextNode createTailCall(JSContext context) {
         return new AsyncGeneratorResumeNextNode(context);
     }
@@ -189,8 +193,23 @@ public class AsyncGeneratorResumeNextNode extends JavaScriptBaseNode {
         protected Object performResumeNext(JSAsyncGeneratorObject generator, Completion completion) {
             CallTarget generatorTarget = generator.getAsyncGeneratorTarget();
             Object generatorContext = generator.getAsyncGeneratorContext();
-            callNode.execute(generatorTarget, JSArguments.createResumeArguments(generatorContext, generator, completion));
+            if (getLanguageOptions().bytecodeInterpreter()) {
+                var agent = getRealm().getAgent();
+                var previousContextMapping = agent.asyncContextSwap(generator.getAsyncContextMapping());
+                try {
+                    resumeBytecode(generatorTarget, JSFrameUtil.castMaterializedFrame(generatorContext), completion);
+                } finally {
+                    agent.asyncContextSwap(previousContextMapping);
+                }
+            } else {
+                callNode.execute(generatorTarget, JSArguments.createResumeArguments(generatorContext, generator, completion));
+            }
             return Undefined.instance;
+        }
+
+        private void resumeBytecode(CallTarget generatorTarget, MaterializedFrame continuationFrame, Completion completion) {
+            Object[] arguments = new Object[]{continuationFrame, completion};
+            callNode.execute(generatorTarget, arguments, continuationFrame.getArguments());
         }
     }
 

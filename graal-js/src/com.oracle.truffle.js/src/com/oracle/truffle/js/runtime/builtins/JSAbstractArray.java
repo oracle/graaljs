@@ -338,7 +338,7 @@ public abstract class JSAbstractArray extends JSNonProxy {
         JSDynamicObject current = JSObject.getPrototype(thisObj);
         Object propertyName = null;
         while (current != Null.instance) {
-            if (JSProxy.isJSProxy(current) || JSArrayBufferView.isJSArrayBufferView(current)) {
+            if (JSProxy.isJSProxy(current) || JSArrayBufferView.isJSArrayBufferView(current) || JSModuleNamespace.isJSModuleNamespace(current)) {
                 return JSObject.getJSClass(current).set(current, index, value, receiver, isStrict, encapsulatingNode);
             }
             if (JSObject.hasOwnProperty(current, index)) {
