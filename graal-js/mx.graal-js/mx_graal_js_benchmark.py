@@ -332,15 +332,17 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite, mx_benchmark.Avera
         if not destination.is_dir():
             destination.parent.mkdir(parents=True, exist_ok=True)
             with mx.SafeDirectoryUpdater(str(destination), create=True) as updater:
-                # Copy patched files into the overlay. All other content, including
-                # large workloads and model weights, comes from the verified archive.
+                # Keep private copies of the files and workload modified by the patch.
                 for entry in root.iterdir():
                     dest = Path(updater.directory) / entry.name
-                    if entry.name in ('cli.js', 'JetStreamDriver.js'):
+                    if entry.name == 'babylonjs':
+                        shutil.copytree(entry, dest)
+                    elif entry.name in ('cli.js', 'JetStreamDriver.js'):
                         shutil.copyfile(entry, dest)
                     else:
                         dest.symlink_to(entry, target_is_directory=entry.is_dir())
-                mx.run(['patch', '-p1', '--batch', '--fuzz=0', '-i', str(patch)], cwd=updater.directory)
+                # The overlay can be inside the GraalJS checkout. Apply all paths relative to the overlay.
+                mx.run(['git', '--work-tree=.', 'apply', str(patch)], cwd=updater.directory)
         return str(destination)
 
     def _options(self, bmSuiteArgs):

@@ -27,7 +27,9 @@ mx --env ce-js-bench benchmark --tracker=rsspercentiles --results-file v8.json \
     "$workloads" -- --js=v8 --js-config=default -- "${profile[@]}"
 ```
 
-mx applies [the CLI and driver patch](jetstream-3.0.patch) to a private build directory keyed by archive and patch digests. It requires the `patch` utility and carries the existing [CLI parameter-map fix](https://github.com/WebKit/JetStream/commit/cf1ab5ed91cb4514ebeb31004215e4c1d6d300e5) and [Worst comparator fix](https://github.com/WebKit/JetStream/pull/338) for this release. All engines receive measurement settings as CLI arguments. With process isolation, mx passes the resolved workload command to the coordinator as a JSON argument vector (`--child-command`) and provides a private directory (`--workload-launcher-dir`). At `ShellScripts.run`, the coordinator serializes the ordered scripts, generated timing loop and validator, and preload descriptors. GraalJS uses `$EXEC` to send this request on stdin. V8's `os.system` takes an argument vector and the child reads the request from a UTF-8 file. Both engines start the [workload shell](component.js) directly or through the mx RSS poller. Only the coordinator enables its engine's process-spawning option.
+mx applies [the JetStream 3.0 patch](jetstream-3.0.patch) to a private build directory keyed by archive and patch digests. It carries the existing [CLI parameter-map fix](https://github.com/WebKit/JetStream/commit/cf1ab5ed91cb4514ebeb31004215e4c1d6d300e5) and [Worst comparator fix](https://github.com/WebKit/JetStream/pull/338) for this release. All engines receive measurement settings as CLI arguments. With process isolation, mx passes the resolved workload command to the coordinator as a JSON argument vector (`--child-command`) and provides a private directory (`--workload-launcher-dir`). At `ShellScripts.run`, the coordinator serializes the ordered scripts, generated timing loop and validator, and preload descriptors. GraalJS uses `$EXEC` to send this request on stdin. V8's `os.system` takes an argument vector and the child reads the request from a UTF-8 file. Both engines start the [workload shell](component.js) directly or through the mx RSS poller. Only the coordinator enables its engine's process-spawning option.
+
+The Babylon.js scene workloads dispose the previous engine between iterations. Both the scene and startup workloads give Babylon’s deferred callbacks a turn before JetStream times the next iteration. [Upstream Babylon.js fixes](https://github.com/WebKit/JetStream/pull/340)
 
 The workload reads ordinary preloads from the pinned archive and receives the decompressed bytes for compressed preloads. GraalJS evaluates each source as a separate script with `load({name, script})` in the process’s main realm. V8 uses `Realm.eval(Realm.current(), source)` there. Top-level declarations persist across scripts and relative imports resolve from the release directory. The coordinator checks the exit status and the single result record before passing timings to JetStream for scoring and group aggregation.
 
@@ -132,7 +134,7 @@ cd "$(mktemp -d)"
 curl -fL "https://github.com/WebKit/JetStream/archive/$revision.tar.gz" -o jetstream.tar.gz
 tar -xzf jetstream.tar.gz
 cd "JetStream-$revision"
-patch -p1 < "$scripts/jetstream-3.0.patch"
+git --work-tree=. apply "$scripts/jetstream-3.0.patch"
 "$JS_NATIVE_STANDALONE_HOME/bin/js" --experimental-options --js.testV8-mode --js.webassembly \
     -f cli.js -- --test=8bitbench-wasm --dump-json-results
 ```

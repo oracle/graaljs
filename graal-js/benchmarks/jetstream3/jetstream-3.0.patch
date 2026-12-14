@@ -210,3 +210,222 @@
          for (let i = 0; i + 1 < results.length; ++i)
              console.assert(results[i] >= results[i + 1]);
 
+diff --git a/babylonjs/benchmark/scene.js b/babylonjs/benchmark/scene.js
+index 6fc0581c4d67c4f6013d2d18072e8199cc6b6399..ea453dd3c9cc9d5de3609687266f50619fc888b8 100644
+--- a/babylonjs/benchmark/scene.js
++++ b/babylonjs/benchmark/scene.js
+@@ -26,7 +26,6 @@
+
+ // console.log = () => {};
+
+-globalThis.setTimeout = (callback, timeout) => callback();
+ globalThis.requestAnimationFrame = (callback) => callback();
+
+ // JetStream benchmark.
+@@ -53,13 +52,23 @@ class Benchmark {
+     this.preloaded.particlesJson = JSON.parse(particles);
+   }
+
++  async prepareForNextIteration() {
++    if (this.engine) {
++      this.engine.dispose();
++      this.engine = null;
++      // Give Babylon's deferred cleanup a turn before timing the next scene.
++      await new Promise(resolve => setTimeout(resolve, 1));
++    }
++  }
++
+   async runIteration() {
+-    const {classNames, cameraRotationLength} = await BabylonJSBenchmark.runComplexScene(
++    const {engine, classNames, cameraRotationLength} = await BabylonJSBenchmark.runComplexScene(
+       this.preloaded.fortData,
+       this.preloaded.cannonData,
+       this.preloaded.particlesJson,
+       100
+     );
++    this.engine = engine;
+     const lastResult = {
+       classNames,
+       cameraRotationLength
+@@ -67,6 +76,12 @@ class Benchmark {
+     this.validateIteration(lastResult);
+   }
+
++  validate() {
++    // The driver calls this after the final timed iteration.
++    this.engine?.dispose();
++    this.engine = null;
++  }
++
+   validateIteration(lastResult) {
+     this.expect("this.lastResult.classNames.length", lastResult.classNames.length, 2135);
+     this.expect("this.lastResult.cameraRotationLength", lastResult.cameraRotationLength, 0);
+diff --git a/babylonjs/benchmark/startup.js b/babylonjs/benchmark/startup.js
+index 57ab69678a018a94282856cfa3b2ec73583ce30d..73637bf4f182328f01aa062198eaa07d8a20d137 100644
+--- a/babylonjs/benchmark/startup.js
++++ b/babylonjs/benchmark/startup.js
+@@ -36,6 +36,13 @@ class Benchmark extends StartupBenchmark {
+     });
+   }
+
++  async prepareForNextIteration() {
++    if (this.iteration > 0) {
++      // Let callbacks from the previous bundle run before timing the next startup.
++      await new Promise(resolve => setTimeout(resolve, 1));
++    }
++  }
++
+   runIteration() {
+     const sourceCode = this.iterationSourceCodes[this.iteration];
+     if (!sourceCode)
+diff --git a/babylonjs/dist/bundle.es5.min.js b/babylonjs/dist/bundle.es5.min.js
+index 3536b95782d0ce27739d81e8c08bfe30d08d22d0..62fbaae4a7dea3cc5a6c6f449358172d8fab91b0 100644
+GIT binary patch
+delta 381
+zcmWN==T;2>007`ql%k@HvNKAEkdcharh&{`_H|3*ic;C(lNDuTD<MT0o#Px&;9qax
+zuZQqc-#Oo(!QWAThc<~2X_(=nL>nPStdT~E6EDGNV<bv4);Qx$kSxVSlT0?nRMSkC
+zYKEC+nJrDaIWo*O&wQB{SSZUPi!G6Dsb!X1A;(I&R#|P0wesXEu+DlLY_!Q{TWqyW
+zp(4dfY`4QsrFPkEkG=NUFQ81h0}eXmup^E-Cg`}33YAW%a#FQZP76Du##!gos&ihw
+z28}Mb=#tB>xayiF*WGXvw=}!$j=S!;uf+oowQBRoV^2KQ?wRLac<Ghb-gv7+r+2!%
+p_rXWqKIzfxvoHGe`|6wTe*7E=24X|u%BpZEw>I-vFfi~h?mz8HrKJD>
+
+delta 371
+zcmWN=XHyOU007{VN>nIBvXi2Wva)w&R#v^qXb5?QWR*xBDMD6M6tYKo@4D+3_~sw@
+z>PPs<bNBrD^)ur4|4l{+Gg7z+kw%F!+8EJd#2Ray@#4grV4_J9Og2TLsgg`H-3&9$
+zGTR)<=1MV7sx<R0kS@bQi!8Q8rYuV>v)l?RWm{#nHP%{Zy$v?nWV0={+9pS?JlpNC
+z(=NO1k*`3Zz4qDffP;z@3n+0&sl$#q>X<U+DpWeI$_Xc(Qth;$Gisc5&Uv*isB_UJ
+zmtApHy$07by6%Q1H#NJ3+gjYws?A;Zw7c(thdMm+*b`4Z)9JYvx^(OD(ks3Cy!OUh
+f{oZ-+gO5J>?2E6y`EJ0VA48#vz;G}S`Wy2PkEfzm
+
+diff --git a/babylonjs/dist/bundle.es5.min.js.map b/babylonjs/dist/bundle.es5.min.js.map
+index 7676ef46ea9215df8ad376b058f70791b4157067..0f9ae64a5fa3f550d55a73c774ff700f96c1b093 100644
+GIT binary patch
+delta 2422
+zcmZY9X;_SF9LMo%ES0tFduK|NN}E0FG=(9R${q?yXi6d>!p|;c$=I`HCxgZ=`<h)C
+zJ6ThfY-hvy|7PBtbDbC8&-486x$pbBo;P!=#Ato<htWC(3Y0==ltEcoz!Fv{hw`X^
+zil~Iju!aq)pem}NI%=RMYN0mjpf2j6J{rIlzd;E**rOpF&<Ks;2q!dwGhE<`rf`Eh
+zJm3j0G(&T=KufejYqWtk+M*rWqXRmk6IAel8ouyDXLLbVXwVJa;g22&Kp=w96Tt{U
+zD0-nc`k*iRp+5#73<EI;gAtAh48c$gLnMYH3L_AWkr;*1h=CTdh{G7fV=NLd4&#xC
+z2}r_3Ou}R&V+y7s1=BDcGXTuQEX>9n%*8y+#{#5cA<~eJMOcg_Sc(iRgAU8F0xPi!
+ztFZ=ak%@I!j}6#}P5ZOH6_sk~bKrYX*50z7>LAxZl}hE_+{e{Vo-Tf-hoJ7^s#dA}
+zW1@Ua8&q6UB_(QS=apnho24z%R%x5GUD_e-ly*tGrEF=Bq?h(e`=tF+j%1JyNC%}u
+z(qZX{bW}Pf9hY*Y6VgfPlyq7;Bb}AbN#~^t(naZ#bXm%iu1Hs<YtnV;hICW9CEb?t
+zr90AH>7Hbi?n@7(htebIvGhcGDm{~)O9j#k>812adM&+?-b#hiJE=%2mflMrq>s`k
+zsYLoLeUZLO-=y!-@6sRApVD8_-_j51r}S%nUWp=2BBe-aQihZz7Q~WRk#eLwsX!`{
+zN~AKeCN`uBsY<Gm>ZAs#NotYWqz<V|>XG`S0kI{&5hbxB_M{<kAdN_4;z*oG6XHx<
+zh%0GI+=x5zAfCjFG$YMP3(}IbBCSaq;!WC;cBDP&Ksu66L`8gvn)nhw(wTH2U5SQt
+zBi)HV=|KWWAPFKpNiYc^p`;h-P5O|&q#x-|29Pi^kPIS&NjQlhL&#7vj6{;*B#Mk6
+z(PShUMMjetq9w5;j*KDkWGqP_<H&fDNG6aZGLcLolSwj}LZ*@wGL1|pGYH5`GK<V6
+zbI4pWkIW|vNGe%K(nva4L>7}JWGTrY%ZQFFCo9NGvWl!GYsgxXN!F3|WCPhqHjyl{
+znQS3j$u_c`>>xYIF0z|slRZRF_L6;MKgl5ma)2Bphsa@agd8Qu$Z?WOPLPx26gf@K
+zkhA0*IZrN-i{uiyO!CMTa+O>o*U1fXliVV=Nj|wl?vi`NNbZvd<RN)P9+M~JDS1Yo
+zlLGRByd<y4Yw|{sEB|wfoE!&t=P<3(S*ebVONx(<8j+xMQa4e0d3d!@s^a2CM=CYi
+zp>Dd5&kQvi|96{dOPAQ#DB0uhuQpvmbP@4CeM|G@`dfp#x@kQkK2jMInc!_2Jl%9Q
+z>H1FQEkADiSnysiH=SL)QEggGFEDg9y*w>2Xe{Md)3qs<`L<0}K|%h0N=<;;O{og-
+zRcb;*l<L5M&|r;Euh78Y5M_9{DnzLXadb2t`Bh}_)}<}bS1e;11Bwma87J~9nWweI
+z1{eE(-4_`Azw1n=ZcH|M=(Mj4wamxtl8w&1vz~d3OZ@4gdmQ`I);yj}Hah7XQ}s&o
+zXp^CL(2YseJDA6a486VX(QAWMX1Q)wiU#IIeTLr7N<Pv(OdF=nowl`5QDBi-XM3Td
+wvSp+;Dq0)qnrSD~z_h~bLWS^-6p>=`o_ru5$tO}mK9ets+`{ayis*~~0F|)=Z~y=R
+
+delta 2013
+zcmWmE^?wZt9Eb7Ona=5squX@%OpfWUVK{2o(alE=)6LWvrcE>5-80>0YT~;0a<A|6
+z!}I<Vo}0g;J#WQFdrpu;9!j8uN~FX}qNGZu<VvBGN~P5DR2rpKI;B?zWmG0*Ru*Md
+zHf2{1<y0=^mQ#6@SNW7*1yoRlR9Hn+RK-+WB~(&gDy7mYqp~We@~WVUs-()QqN=K<
+z>Z+lds-@bhBX8A}kLszu8mOTfsj+<3L`~(VW@@e$YN=Lgtu|__c51H<>ZnfYtS;)R
+zZt_=m^-xa*sF!-Hk6h}je(J9Q8mK@G(qIiyklY%oVH&Ox8mUnltuY#_aT>1)ny5*d
+zENP0SYMQ2NhGr^Qvou?C6r#DBr}<i-g<7P=TB4;|rsZ0pm0G3M3e_5|)jF-$hP`1w
+z;vDt&|BMUUoyfzd#gd5luq?^^ihI}g_ANI&a9T`!n6=T`WQALstu5A8E5h1lZMSw<
+zJFQ*TZflRV*NU|ES^KR6)<Nr#b=W#$9kq^GQPy$mgmuz7Wu3OpSZA$s)_LoKb<w(H
+zUAC@RSFLN-b?b(8)4FBdw(eMWt$WseE82Qs#aIumN7iHOiS^WaW<9rFSTC(t)@$pH
+z_11c4#ai#JIO~J;(fVY4w!T>L)>rGB_1*em{bl{M{<i+H{<VHtzpekQ|AS-V9U&HY
+zKmtezi6Ai~fuxWOl0yne38^48ctRRT3+W&|WPps22{J<#$O_pYJLG_zkPC8y6Y@Y_
+z$OrkM02G8mP#B6pQ78t*p#+o!FDM12p$wFTa!?*BKt-qom7xk$g=$b8YCuh>1+}3L
+zctc(AfqGCM8bCv61dYKLnm|+VgJ#eiT0l!^1+AeCw1sxi9y&lr=medi3v`8U;1AuQ
+z2lRvh=mou@54fN&^n?B|00u%J41&Qh1cJZ~Ltz*UhY>ImM!{$p17l$vjE4y@5hlT8
+z5KMuoFb$@|444VQFbihG90-BAFc0R#0$2!(U@<I#rLYW^!wOglt6(*R!Wvi$>tH=>
+zfH2qyn;;xE!xq>I5wH!m!w%R9yI?o$fxQq3`(QsDfP-)d4#N>R3dbM{j>8E!38&yR
+zoPo1&4$i{`xCocvGF*YHa1E}*4Y&!n;5OWWyKoQgLo_^q7<dSe;4wUbr|=A(!wYx`
+zui!Pjfwzt*`<x>(GBotpJ4ceJ?Av1<4-@C~@^bnH`1f-Lx&7S%PIsWw-6y~qIMf~F
+r>KRZnG<-*_!xiF+jCC0AAr3ykNB9Jv;S0pWSNP_Laz%c3xGwww`7DKQ
+
+diff --git a/babylonjs/dist/bundle.es6.min.js b/babylonjs/dist/bundle.es6.min.js
+index 2dd280d9ef46e476dbaf76b4d25517b9ef65eb32..fdb16e818ca3116739bb822188d2bdb85968e124 100644
+GIT binary patch
+delta 296
+zcmWN=S2q;^007{lBt&JFy0R0It&p8fWK~91*UUxANJe~kxbM6;$Din_UzhKk@8aK8
+z<n_%X5pKCH(j8ImiWVc*J#pgQ_rOC55+zBNBGn_0rFr71fOOAf$dn~pj$C=3%lATo
+zLN665_DYFTWy)2kRHfQ$Z`7z&=dF4T8Z~LwqSZTX+I8sErCX0)ectOg;DbR!hK(5Y
+z(I=mc88>0l7gMIqm^J6Cpm_@xEm^kWn^hre)@}H1(+@vw*|uZXFMEF5ci_;GKaQQ?
+Y)Y;$ja3CfaT38ANYuAb{!-4bgf9bMxT>t<8
+
+delta 291
+zcmWN=*)kOX007XjB_wMRm&jTvJ0U_Mdr4)@PFc%Rc9%}w2k*R?@e`hW9cSiTUSC9>
+z-3|&9E<&UzcSO4@MyxpZ#Jev+q9n;uq<Y|?H0d76kSQQbw#RbhdLmE00)>hcd+M3z
+zO1$t=sWRm%RH{;~My*%s)NAlsqb6@OYtibhHt)3S@Ls1b-Fo!u)9-_i27EH;voF3H
+zGHk@CG2_0OFloxP8MEfhTkzcvi<T@~v1-jvzpUG^Y0GbaY}>JG&%OhPjszV$@fZL6
+SzY3iO&X*HIap#wTQ1Aw;(Q>x{
+
+diff --git a/babylonjs/dist/bundle.es6.min.js.map b/babylonjs/dist/bundle.es6.min.js.map
+index 3ad8bdbd79c48abe7d51ac684ecf0a82128defca..c7137e619f5c4ced06c2000b5db6d58c52ea3b96 100644
+GIT binary patch
+delta 2324
+zcmZY9XHZmU7{&2fd&Q1j7e!G-Q0&-PS40#+0V|*&B4Sw(5qm#2u(xYj#ol`t%i6mJ
+z6?-%qNjFAQG(9<Inam`U5C7lX=kEJHGxy8RSn|f@SNj{6sW2fQ@}mF>q7VwB2#TT@
+zilYQd!Ud&J8f8!x<xn0K;EIZ<gvzLbs;GwQsDYX=!wt1i8}6usy6`|f)Q2Y;zzYrG
+z4IeZ@WB8&8nxYw+qXk-`75vZ|ZO|6&&>sG<paZPvhyZj#AUY!mUC<T5=!Ou4qC0vZ
+z4B?1CPxL}>^g&<rLnNXQjs6&b7{p>A;xGvD7>ooAK_Z4?7=~j6Y)C>fMj{2Hkc!br
+z!x)UkIE=>xOvEHi#uQA&G)%_~05dTQvoQyAk$yNM?ODE7wqs+TW!x&~8W85y&0-1l
+zvRbUcX}!F{Emlk7&_tu{i;U*8)8A#Vd2Bvgz!tJaY%yEHma=7RIa|RDwvw%4tJxZ6
+zXKUFymdVz$4QwOZ#5S`nY%ANwwzC~<C)>q#vpsAt+sF2^1MDC>#169~>?k|Nj<XXi
+zi=AYr*lBi#IoMftj-6*0*hO}UU1nF<Rd$VCXE)eQc8lF+AF*t9huvlOSPr|-9<Yb(
+z5qr#@u&3-}_KZDepRgC~CHs`UV!7-y_Bs24eaXIJU$bx6YxXUB!@gs0**o?<`+@z)
+zeq!(02lg}jh5gEYW52UM*q`jLjP!S=g-qlV`9%RyP!tk{MG;X{6cfco2~kqGh*F}o
+zC?m>>a-zJbAY4U7QAt!5RYX-$O;i^(L``89Zlac`E!;&NQCE0~dZNDY6b*!zXehje
+zk7y(s3t!PhG!@N6bJ0Sy6s?4xXf4`^wxXSAFZ_i?bP!h2Q3QxiB2aV|L86Q3DuP8f
+z5h6lGchN(HiEt4idWv46x9B7Kihd$eM2Tq8Ukng2B329(abl2&7lTED7$OqIP%%sl
+z7bApCB#C4(QlyAcB2|nQX=02RE5?cOVuF|`CW*;nikK><iRog7fS4&}iP>U~m@Cpn
+zhL|Vjiv?n#SR@vUC1R;qCYFm8!VoLPDzRFu5q7awtP`1Hz1Sc&icMm(*dn%yZDPCF
+zA$E#gVz<~M_KJOCzc?TcibLYCI3kXUW8%0tA+p3taY~#PXM{tX73aixaY0-Zm&9dp
+zMO+ov#C35)+!VLOZIgrlW~PWu?mnJTHnXSMnv^^)B{5-0s=1!EzS*~tZ!@zcIeB=z
+zImj00ZM;o2T<iY#nDa<rQc?oX1P5E4ON3FTzoTP*J!DTbtmU2WV^iYIBjQv2oI_)8
+zWB+Kw-+5$Fn&Dr>+xgnp+sKZ|ZD~yHn_K*!-#R-VUZfd8g}E?qdt`2nhL-N#g9FS#
+zAy#j*C8VP{C?ec!4GoD13+m7_A~Y=A91~*+HwT4#csQ?^5*>a<W@K)O0?x5VT&|zt
+za?f5eZ`=@<+o0CJ7KVoXZ=ds8)u;AGM)E*M#k_07p4vUNw4`zNO_odEyT$Lb8W<iq
+z_8NJkTb#qq7@lMI$QzTRbKQ;D4_WSc<I5Z_IQ}84dfw=L-|kj~AL$cii?TVMFUvN)
+zDwLVFBHQFrINp|!Xp8sCoXjbDVW2(RMDB>Y;-1J6_r(M8P&^WkO^!hO6Vs{Je*?SD
+Bch3L-
+
+delta 1914
+zcmWmEWqTF`07l{Kr6fmpjc!JFcX#)I0i$7~8y<4N7~L?syJMppq)Sm0TST!%QJ?eS
+z+&|&GTl*$x#^N_YQx#AGB~&6MRuX-nq)MjbN}-fWr68qN8l_b_rB?=JR3>Fs7G+g7
+zWmgX6R4(OKu<|Ic@+rRxsGtg|u!^XtimA9tsH8$vN~KjsWmQh)RY4V1NtIPaRaH&Z
+zRYNsZOSM%;byZLG)j$o^NR8D*P1Q`z)j}=RO0CsKZPiZg)j=KANuAY2UDZw9)k8hi
+zOQGtmKI*G5^;3ThP`CzakOpgrhH99GYlKEBLXjG!(Hf(%8mIA^poyBK$(o|6nx^TR
+zA!(*&X}0EQuI3$y8vP={*x|>=zKFV=KG1MQ$jhjDvt!;yx%qB^Tj-+QA{XNpyCrU^
+zTjrL#6>g<l<yN~jZmnDA*1HXEql<N$+-A4MZFSq+cDKXrbi3Scx5w>u``mtaz#Vjl
+z++lab9d*atad*O<bf?^DcgCG{aW3ASbLZU!chOyPm)#Y2)m?Mf-3@os-Ez0x9rvNT
+z>+ZSx?ty#g9=XTviF@jvx##X9_py87K5?JAm+mw7xqIcla9_Hw+}G|K_pSTReeYho
+zAKV-Fqx;Fdbw9gb+^_C8_q+SU{ptR4@7&++ANSt<>;8+1c^im!kN^@wB1jBL-~&hs
+z$sjqTfRvC5f*>`dfwYhg(nAKw2$>)=WPz-Z4YETH$O*Y1Hv~f-$P4)(KNNt1PzVY`
+z5hx19pg5F(k`Mx=pfr?$vQQ4nLj|Y^m7p?IfvQjqszVK^3ALa$)PcHC59&h$Xb6p<
+zF*Jdu&<vVG3up<gpf$9Cw$KjRLkH*xouD&xfv(UEx<e1>3B4c`dP5)R3t`X?`ojPS
+zhk-B%2Ez~-3d3MHjDV340g*5YM#C5w3*%rsOn`|n2`0l7m<rQiI?MpUOqd0;VGhiN
+zc@PEjVF4_JXjlX>uo#xWQdkDdVFj#&Rj?Y?z*<-b>tO?Igjm=Fn_&xVg>A4McEC>9
+z1-oGn?1g=>9}d7lI0T2`2polDa2!s+NjL?k;S8LGIEaUHa2_teMYsf);R;-ZYj7QI
+zz)iRXx8Y78-Zu-h+Z-Rh`flJ=lAIwS!Og-#2L(q&hDL@3M-B^)91s>fY*b`Kc;B#+
+n8{V(E8wih%i@h5#_uxJ}fQRr19>WuO3eN)Zak0+>XI}pgKL+^P
+
+diff --git a/babylonjs/src/babylon-js-benchmark.mjs b/babylonjs/src/babylon-js-benchmark.mjs
+index 1a602c00e473be088174f4358a9ccdaf224f4199..1d8e213d53e2567c9edc11113830ebd12ebc31e3 100644
+--- a/babylonjs/src/babylon-js-benchmark.mjs
++++ b/babylonjs/src/babylon-js-benchmark.mjs
+@@ -91,8 +91,8 @@ export async function runComplexScene(
+     scene.animate();
+     scene.render();
+   }
+-  // Leak state to the outside.
+   return {
++    engine,
+     classNames,
+     cameraRotationLength: scene.cameras[0].rotation.length(),
+   };
