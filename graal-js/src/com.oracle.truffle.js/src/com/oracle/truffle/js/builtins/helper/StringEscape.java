@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -45,6 +45,7 @@ import java.util.BitSet;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.api.strings.TruffleStringBuilderUTF16;
+import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 
@@ -77,7 +78,7 @@ public final class StringEscape {
     }
 
     @TruffleBoundary
-    public static TruffleString escape(TruffleString s) {
+    public static TruffleString escape(TruffleString s, int stringLengthLimit) {
         int len = Strings.length(s);
         TruffleStringBuilderUTF16 out = null;
 
@@ -85,12 +86,14 @@ public final class StringEscape {
             int c = Strings.charAt(s, i);
             if (dontEscapeSet.get(c)) {
                 if (out != null) {
+                    checkStringLength(out, 1, stringLengthLimit);
                     Strings.builderAppend(out, (char) c);
                 }
             } else {
                 if (out == null) {
                     out = allocStringBuilder(s, i, len + 16);
                 }
+                checkStringLength(out, c < 256 ? 3 : 6, stringLengthLimit);
                 Strings.builderAppend(out, '%');
                 if (c < 256) {
                     char ch = hexChar((c >> 4) & 0xF);
@@ -144,6 +147,12 @@ public final class StringEscape {
             k++;
         }
         return sb != null ? Strings.builderToString(sb) : string;
+    }
+
+    private static void checkStringLength(TruffleStringBuilderUTF16 sb, int appendLength, int stringLengthLimit) {
+        if (Strings.builderLength(sb) + appendLength > stringLengthLimit) {
+            throw Errors.createRangeErrorInvalidStringLength();
+        }
     }
 
     private static TruffleStringBuilderUTF16 allocStringBuilder(TruffleString s, int i, int estimatedLength) {
