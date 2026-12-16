@@ -64,6 +64,8 @@ import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.cast.JSToObjectNode;
 import com.oracle.truffle.js.nodes.cast.JSToPropertyKeyNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode;
+import com.oracle.truffle.js.nodes.control.YieldException;
 import com.oracle.truffle.js.nodes.function.ClassDefinitionNode;
 import com.oracle.truffle.js.nodes.function.ClassElementDefinitionRecord;
 import com.oracle.truffle.js.nodes.function.FunctionNameHolder;
@@ -94,7 +96,7 @@ import com.oracle.truffle.js.runtime.objects.JSShape;
 import com.oracle.truffle.js.runtime.objects.PropertyDescriptor;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
-public final class ObjectLiteralNode extends JavaScriptNode {
+public final class ObjectLiteralNode extends JavaScriptNode implements ResumableNode.WithObjectState {
 
     @Override
     public boolean hasTag(Class<? extends Tag> tag) {
@@ -642,25 +644,27 @@ public final class ObjectLiteralNode extends JavaScriptNode {
             this.setFunctionName = isAnonymousFunctionDefinition(valueNode) ? SetFunctionNameNode.create() : null;
         }
 
+        @Override
+        public final void executeVoid(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm) {
+            if (!isFieldOrStaticBlock) {
+                executeWithKey(frame, receiver, homeObject, realm, evaluateKey(frame));
+            }
+        }
+
+        protected abstract void executeWithKey(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm, Object key);
+
         @SuppressWarnings("unused")
         @Specialization(guards = {"!isFieldOrStaticBlock", "!isAnonymousFunctionDefinition", "setFunctionName==null", "!isMethodNode(valueNode)"})
-        public final void doNoFieldNoFunctionDef(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm,
+        public final void doNoFieldNoFunctionDef(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm, Object key,
                         @Cached DynamicObject.PutNode putMember) {
-            Object key = evaluateKey(frame);
             Object value = valueNode.execute(frame);
             checkNoElementsAssumption(receiver, key);
             putMember.executeWithFlags(receiver, key, value, attributes | (JSRuntime.isPrivateSymbol(key) ? JSAttributes.NOT_ENUMERABLE : 0));
         }
 
-        @SuppressWarnings("unused")
         @Specialization
-        public final void doGeneric(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm) {
-            if (isFieldOrStaticBlock) {
-                return;
-            }
-            Object key = evaluateKey(frame);
+        public final void doGeneric(VirtualFrame frame, JSObject receiver, JSObject homeObject, JSRealm realm, Object key) {
             Object value;
-            JavaScriptNode unwrappedValueNode;
             if (isAnonymousFunctionDefinition && valueNode instanceof NamedEvaluationTargetNode) {
                 value = ((NamedEvaluationTargetNode) valueNode).executeWithName(frame, key);
             } else {
@@ -1258,9 +1262,9 @@ public final class ObjectLiteralNode extends JavaScriptNode {
         return new StaticBlockNode(valueNode);
     }
 
-    @Children private final ObjectLiteralMemberNode[] members;
-    @Child private CreateObjectNode objectCreateNode;
     @Child private JavaScriptNode prototypeExpression;
+    @Child private CreateObjectNode objectCreateNode;
+    @Children private final ObjectLiteralMemberNode[] members;
 
     private ObjectLiteralNode(ObjectLiteralMemberNode[] members, CreateObjectNode objectCreateNode, JavaScriptNode prototypeExpression) {
         this.members = members;
@@ -1300,9 +1304,12 @@ public final class ObjectLiteralNode extends JavaScriptNode {
     @Override
     public JSObject execute(VirtualFrame frame) {
         JSRealm realm = getRealm();
+        return executeWithObject(frame, createObject(frame, realm), realm);
+    }
+
+    private JSObject createObject(VirtualFrame frame, JSRealm realm) {
         Object proto = prototypeExpression == null ? realm.getObjectPrototype() : prototypeExpression.execute(frame);
-        JSObject ret = objectCreateNode.executeWithPrototype(realm, proto);
-        return executeWithObject(frame, ret, realm);
+        return objectCreateNode.executeWithPrototype(realm, proto);
     }
 
     @ExplodeLoop
@@ -1311,6 +1318,41 @@ public final class ObjectLiteralNode extends JavaScriptNode {
             members[i].executeVoid(frame, ret, realm);
         }
         return ret;
+    }
+
+    @Override
+    @ExplodeLoop
+    public JSObject resume(VirtualFrame frame, int stateSlot) {
+        JSRealm realm = getRealm();
+        Object savedState = getStateAndReset(frame, stateSlot);
+        ObjectLiteralState state = savedState instanceof ObjectLiteralState record ? record : null;
+        JSObject object = state == null ? createObject(frame, realm) : state.object();
+        int start = state == null ? 0 : state.memberIndex();
+        Object key = state == null ? null : state.key();
+        for (int i = 0; i < members.length; i++) {
+            if (i < start) {
+                continue;
+            }
+            try {
+                ObjectLiteralMemberNode member = members[i];
+                if (member instanceof ComputedObjectLiteralDataMemberNode computedMember) {
+                    if (key == null) {
+                        key = computedMember.evaluateKey(frame);
+                    }
+                    computedMember.executeWithKey(frame, object, object, realm, key);
+                    key = null;
+                } else {
+                    member.executeVoid(frame, object, realm);
+                }
+            } catch (YieldException e) {
+                setState(frame, stateSlot, new ObjectLiteralState(object, i, key));
+                throw e;
+            }
+        }
+        return object;
+    }
+
+    private record ObjectLiteralState(JSObject object, int memberIndex, Object key) {
     }
 
     @Override

@@ -123,7 +123,6 @@ import com.oracle.truffle.js.nodes.access.GlobalPropertyNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.JSWriteFrameSlotNode;
-import com.oracle.truffle.js.nodes.access.ObjectLiteralNode;
 import com.oracle.truffle.js.nodes.access.ObjectLiteralNode.ObjectLiteralMemberNode;
 import com.oracle.truffle.js.nodes.access.OptionalChainNode;
 import com.oracle.truffle.js.nodes.access.ReadElementNode;
@@ -840,7 +839,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private static boolean isSupportedDispersibleExpression(Node node) {
         return node instanceof JSBinaryNode || node instanceof JSUnaryNode ||
-                        node instanceof ArrayLiteralNode || node instanceof ObjectLiteralNode ||
+                        node instanceof ArrayLiteralNode ||
                         node instanceof com.oracle.truffle.js.nodes.access.PropertyNode || node instanceof GlobalPropertyNode || node instanceof ReadElementNode ||
                         node instanceof WritePropertyNode || node instanceof WriteElementNode ||
                         node instanceof JSFunctionCallNode || node instanceof JSNewNode || node instanceof ImportCallNode;
