@@ -99,6 +99,7 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
     private static final String NASHORN_COMPATIBILITY_MODE_SYSTEM_PROPERTY = "polyglot.js.nashorn-compat";
     private static final String INSECURE_SCRIPTENGINE_ACCESS_SYSTEM_PROPERTY = "graaljs.insecure-scriptengine-access";
     static final String MAGIC_OPTION_PREFIX = "polyglot.js.";
+    static final Source GLOBAL_THIS = createInternalSource("this");
 
     private static final HostAccess NASHORN_HOST_ACCESS = createNashornHostAccess();
 
@@ -405,8 +406,8 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
         return getOrCreateGraalJSBindings(ctxt).getContext();
     }
 
-    static Value evalInternal(Context context, String script) {
-        return context.eval(Source.newBuilder(ID, script, "internal-script").internal(true).buildLiteral());
+    static Source createInternalSource(String script) {
+        return Source.newBuilder(ID, script, "internal-script").internal(true).buildLiteral();
     }
 
     @Override
@@ -577,20 +578,21 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
             throw new IllegalArgumentException("thiz is not a valid object.");
         }
         GraalJSBindings engineBindings = getOrCreateGraalJSBindings(context);
-        engineBindings.importGlobalBindings(context);
-        Value thisValue = engineBindings.getContext().asValue(thiz);
-
-        if (!thisValue.canInvokeMember(name)) {
-            if (!thisValue.hasMember(name)) {
-                throw noSuchMethod(name);
-            } else {
-                throw notCallable(name);
-            }
-        }
         try {
-            return thisValue.invokeMember(name, args).as(Object.class);
-        } catch (PolyglotException e) {
-            throw toScriptException(e);
+            engineBindings.importGlobalBindings(context);
+            Value thisValue = engineBindings.getContext().asValue(thiz);
+            if (!thisValue.canInvokeMember(name)) {
+                if (!thisValue.hasMember(name)) {
+                    throw noSuchMethod(name);
+                } else {
+                    throw notCallable(name);
+                }
+            }
+            try {
+                return thisValue.invokeMember(name, args).as(Object.class);
+            } catch (PolyglotException e) {
+                throw toScriptException(e);
+            }
         } finally {
             Reference.reachabilityFence(engineBindings);
         }
@@ -599,18 +601,19 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
     @Override
     public Object invokeFunction(String name, Object... args) throws ScriptException, NoSuchMethodException {
         GraalJSBindings engineBindings = getOrCreateGraalJSBindings(context);
-        engineBindings.importGlobalBindings(context);
-        Value function = engineBindings.getContext().getBindings(ID).getMember(name);
-
-        if (function == null) {
-            throw noSuchMethod(name);
-        } else if (!function.canExecute()) {
-            throw notCallable(name);
-        }
         try {
-            return function.execute(args).as(Object.class);
-        } catch (PolyglotException e) {
-            throw toScriptException(e);
+            engineBindings.importGlobalBindings(context);
+            Value function = engineBindings.getContext().getBindings(ID).getMember(name);
+            if (function == null) {
+                throw noSuchMethod(name);
+            } else if (!function.canExecute()) {
+                throw notCallable(name);
+            }
+            try {
+                return function.execute(args).as(Object.class);
+            } catch (PolyglotException e) {
+                throw toScriptException(e);
+            }
         } finally {
             Reference.reachabilityFence(engineBindings);
         }
@@ -627,7 +630,12 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
     @Override
     public <T> T getInterface(Class<T> clasz) {
         checkInterface(clasz);
-        return getInterfaceInner(evalInternal(getPolyglotContext(), "this"), clasz);
+        GraalJSBindings engineBindings = getOrCreateGraalJSBindings(context);
+        try {
+            return getInterfaceInner(engineBindings.getContext().eval(GLOBAL_THIS), clasz);
+        } finally {
+            Reference.reachabilityFence(engineBindings);
+        }
     }
 
     @Override
@@ -636,9 +644,14 @@ public final class GraalJSScriptEngine extends AbstractScriptEngine implements C
             throw new IllegalArgumentException("this cannot be null");
         }
         checkInterface(clasz);
-        Value thisValue = getPolyglotContext().asValue(thiz);
-        checkThis(thisValue);
-        return getInterfaceInner(thisValue, clasz);
+        GraalJSBindings engineBindings = getOrCreateGraalJSBindings(context);
+        try {
+            Value thisValue = engineBindings.getContext().asValue(thiz);
+            checkThis(thisValue);
+            return getInterfaceInner(thisValue, clasz);
+        } finally {
+            Reference.reachabilityFence(engineBindings);
+        }
     }
 
     private static void checkInterface(Class<?> clasz) {

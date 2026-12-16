@@ -40,11 +40,15 @@
  */
 package com.oracle.truffle.js.scriptengine.test;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.script.ScriptContext;
 import javax.script.ScriptEngineManager;
@@ -54,6 +58,7 @@ import javax.script.SimpleScriptContext;
 import com.oracle.truffle.api.test.SubprocessTestUtils;
 import org.graalvm.nativeimage.ImageInfo;
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
 import com.oracle.truffle.api.test.GCUtils;
@@ -78,7 +83,10 @@ public class TestScriptEngineGC {
 
     @Test
     public void testCustomScriptContextCollected() throws Exception {
-        Runnable runnable = () -> GCUtils.assertGc("Polyglot context of an unreachable script context must be collected", evalInCustomScriptContext());
+        Runnable runnable = () -> {
+            GCUtils.assertGc("Polyglot context of an unreachable script context must be collected", evalInCustomScriptContext(false));
+            GCUtils.assertGc("Shared scope bindings must not retain the polyglot context", evalInCustomScriptContext(true));
+        };
         if (ImageInfo.inImageCode()) {
             runnable.run();
         } else {
@@ -143,6 +151,101 @@ public class TestScriptEngineGC {
         }
     }
 
+    @Test
+    public void testGlobalsDuringBindingsOperations() throws Exception {
+        Runnable runnable = () -> {
+            // Make the operation the last use of the bindings. The GC callback must not capture
+            // the engine, bindings, or script context.
+            String getter = "Object.defineProperty(this, 'probe', { enumerable: true, get: checkGlobals, set: function() {} });";
+            AtomicBoolean called = new AtomicBoolean();
+            assertEquals("probe result", engineWithGcProbe(getter, called).getBindings(ScriptContext.ENGINE_SCOPE).put("probe", 42));
+            assertTrue(engineWithGcProbe(getter, called).getBindings(ScriptContext.ENGINE_SCOPE).containsValue("probe result"));
+
+            called.set(false);
+            engineWithGcProbe(getter, called).getBindings(ScriptContext.ENGINE_SCOPE).forEach((key, value) -> {
+                if ("probe".equals(key)) {
+                    assertEquals("probe result", value);
+                }
+            });
+            assertTrue("forEach must run the getter", called.get());
+
+            called.set(false);
+            engineWithGcProbe(getter, called).getBindings(ScriptContext.ENGINE_SCOPE).replaceAll((key, value) -> value);
+            assertTrue("replaceAll must run the getter", called.get());
+
+            called.set(false);
+            String proxy = "Object.setPrototypeOf(this, new Proxy(Object.getPrototypeOf(this), { ownKeys: function(target) { checkGlobals(); return Reflect.ownKeys(target); } }));";
+            engineWithGcProbe(proxy, called).getBindings(ScriptContext.ENGINE_SCOPE).clear();
+            assertTrue("clear must enumerate the prototype", called.get());
+
+            called.set(false);
+            try {
+                engineWithGcProbe(getter, called).invokeFunction("probe");
+                throw new AssertionError("Expected a non-callable member");
+            } catch (NoSuchMethodException expected) {
+                assertTrue("invokeFunction must run the getter during lookup", called.get());
+            } catch (ScriptException e) {
+                throw new AssertionError(e);
+            }
+        };
+        if (ImageInfo.inImageCode()) {
+            runnable.run();
+        } else {
+            SubprocessTestUtils.newBuilder(TestScriptEngineGC.class, runnable).run();
+        }
+    }
+
+    @Test
+    public void testGlobalsDuringGetInterface() throws Exception {
+        Runnable runnable = () -> {
+            String install = """
+                            var target = Object.create(Object.getPrototypeOf(this));
+                            target.run = function() {};
+                            Object.setPrototypeOf(this, new Proxy(target, {
+                                getOwnPropertyDescriptor: function(obj, key) {
+                                    if (key === 'run') { checkGlobals(); }
+                                    return Reflect.getOwnPropertyDescriptor(obj, key);
+                                }
+                            }));
+                            """;
+            AtomicBoolean called = new AtomicBoolean();
+            assertNotNull(engineWithGcProbe(install, called).getInterface(Runnable.class));
+            assertTrue("Global interface discovery must probe the descriptor", called.get());
+
+            AtomicReference<GraalJSScriptEngine> owner = new AtomicReference<>(engineWithGcProbe(install, called));
+            Object receiver = owner.get().getPolyglotContext().eval("js", "Object.getPrototypeOf(this)");
+            called.set(false);
+            // Drop the test's reference before probing the explicit receiver.
+            assertNotNull(owner.getAndSet(null).getInterface(receiver, Runnable.class));
+            assertTrue("Receiver interface discovery must probe the descriptor", called.get());
+        };
+        if (ImageInfo.inImageCode()) {
+            runnable.run();
+        } else {
+            SubprocessTestUtils.newBuilder(TestScriptEngineGC.class, runnable).run();
+        }
+    }
+
+    private static GraalJSScriptEngine engineWithGcProbe(String install, AtomicBoolean called) {
+        GraalJSScriptEngine engine = createEngine();
+        ProxyExecutable collect = args -> {
+            System.gc();
+            called.set(true);
+            return null;
+        };
+        engine.getPolyglotContext().eval("js", """
+                        (function(collect) {
+                            function checkGlobals() {
+                                collect();
+                                if (engine === undefined || context === undefined) {
+                                    throw new Error('script engine globals disappeared during a bindings operation');
+                                }
+                                return 'probe result';
+                            }
+                        """ + install + "})").execute(collect);
+        return engine;
+    }
+
     private static GraalJSScriptEngine createEngine() {
         return (GraalJSScriptEngine) new ScriptEngineManager().getEngineByName(TestEngine.TESTED_ENGINE_NAME);
     }
@@ -161,15 +264,19 @@ public class TestScriptEngineGC {
         }
     }
 
-    private static Reference<Context> evalInCustomScriptContext() {
+    private static Reference<Context> evalInCustomScriptContext(boolean shareBindings) {
         try {
             GraalJSScriptEngine engine = createEngine();
             // The ENGINE_SCOPE of a new SimpleScriptContext is a SimpleBindings, not GraalJSBindings.
             ScriptContext scriptContext = new SimpleScriptContext();
+            if (shareBindings) {
+                scriptContext.setBindings(scriptContext.getBindings(ScriptContext.ENGINE_SCOPE), ScriptContext.GLOBAL_SCOPE);
+            }
             scriptContext.setAttribute("input", 42, ScriptContext.ENGINE_SCOPE);
             engine.eval("var x = input;", scriptContext);
             Context context = engine.getPolyglotContext(scriptContext);
-            assertTrue((boolean) engine.eval("x === 42 && !('polyglot.context' in this)", scriptContext));
+            assertEquals(42, engine.eval("x", scriptContext));
+            assertTrue("The Java context cache must not be imported into JS", (boolean) engine.eval("!('polyglot.context' in this)", scriptContext));
             assertSame(context, scriptContext.getAttribute("polyglot.context", ScriptContext.ENGINE_SCOPE));
             return new WeakReference<>(context);
         } catch (ScriptException e) {
