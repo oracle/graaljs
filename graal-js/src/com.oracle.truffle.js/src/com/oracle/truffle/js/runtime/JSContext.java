@@ -903,7 +903,7 @@ public class JSContext {
 
     public static JSContext createContext(Evaluator evaluator, JavaScriptLanguage language, TruffleLanguage.Env env) {
         JSContextOptions contextOptions = JSContextOptions.fromOptionValues(env.getSandboxPolicy(), env.getOptions());
-        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(contextOptions);
+        JSLanguageOptions languageOptions = JSLanguageOptions.fromContextOptions(env.getSandboxPolicy(), contextOptions);
         JSContext context = new JSContext(evaluator, language, languageOptions, env);
         if (!env.isPreInitialization()) {
             context.updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.INITIALIZE);
@@ -1926,9 +1926,8 @@ public class JSContext {
         return languageOptions;
     }
 
-    void patchLanguageAndParserOptions(JSContextOptions contextOptions) {
+    void patchLanguageAndParserOptions(JSLanguageOptions newLanguageOptions) {
         CompilerAsserts.neverPartOfCompilation();
-        JSLanguageOptions newLanguageOptions = JSLanguageOptions.fromContextOptions(contextOptions);
         if (!languageOptions.equals(newLanguageOptions)) {
             languageOptions = newLanguageOptions;
             parserOptions = JSParserOptions.fromLanguageOptions(newLanguageOptions);

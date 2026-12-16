@@ -2889,7 +2889,7 @@ public class JSRealm {
         truffleLanguageEnv = newEnv;
         getContext().setAllocationReporter(newEnv);
         getContextOptions().setOptionValues(newEnv.getSandboxPolicy(), newEnv.getOptions());
-        getContext().patchLanguageAndParserOptions(contextOptions);
+        getContext().patchLanguageAndParserOptions(JSLanguageOptions.fromContextOptions(newEnv.getSandboxPolicy(), contextOptions));
         getContext().updateStableOptions(contextOptions, StableContextOptionValue.UpdateKind.PATCH);
 
         setOutputStreamsFromEnv(newEnv);
