@@ -79,14 +79,12 @@ public abstract class PrivateFieldAddNode extends JavaScriptBaseNode {
     @Specialization(guards = "isUndefined(value)")
     void doUndefinedFieldAdd(JSObject target, HiddenKey key, Object value,
                     @Cached DynamicObject.PutConstantNode putField,
-                    @Cached DynamicObject.ContainsKeyNode containsField,
                     @Cached @Shared IsExtensibleNode isExtensible) {
         checkExtensible(target, isExtensible);
-        if (containsField.execute(target, key)) {
+        // Defer choosing instance storage until the first non-undefined assignment.
+        if (!putField.executeWithFlagsIfAbsent(target, key, value, JSAttributes.getDefaultNotEnumerable())) {
             duplicate(key);
         }
-        // Defer choosing instance storage until the first non-undefined assignment.
-        putField.executeWithFlags(target, key, value, JSAttributes.getDefaultNotEnumerable());
     }
 
     @Specialization(guards = "!isUndefined(value)")
