@@ -1194,6 +1194,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         assert functionNode.getNumOfParams() == 0 || functionNode.isStrict() || !functionNode.hasSimpleParameterList() : "must not have mapped parameters";
         class DirectArgumentsAccessVisitor extends com.oracle.js.parser.ir.visitor.NodeVisitor<LexicalContext> {
             boolean directArgumentsAccess = true;
+            int applyArgumentsDepth;
 
             DirectArgumentsAccessVisitor(LexicalContext lc) {
                 super(lc);
@@ -1206,6 +1207,35 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     directArgumentsAccess = false;
                 }
                 return false;
+            }
+
+            @Override
+            public boolean enterCallNode(CallNode callNode) {
+                if (!directArgumentsAccess) {
+                    return false;
+                }
+                if (callNode.isApplyArguments()) {
+                    applyArgumentsDepth++;
+                }
+                return true;
+            }
+
+            @Override
+            public CallNode leaveCallNode(CallNode callNode) {
+                if (callNode.isApplyArguments()) {
+                    applyArgumentsDepth--;
+                }
+                return callNode;
+            }
+
+            @Override
+            public boolean enterUnaryNode(UnaryNode unaryNode) {
+                TokenType type = unaryNode.tokenType();
+                if (applyArgumentsDepth > 0 && (type == TokenType.AWAIT || type == TokenType.YIELD || type == TokenType.YIELD_STAR)) {
+                    // Suspending apply calls use the ordinary arguments object.
+                    directArgumentsAccess = false;
+                }
+                return directArgumentsAccess;
             }
 
             @Override
