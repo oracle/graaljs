@@ -125,6 +125,7 @@ import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.JSWriteFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.ObjectLiteralNode.ObjectLiteralMemberNode;
 import com.oracle.truffle.js.nodes.access.OptionalChainNode;
+import com.oracle.truffle.js.nodes.access.PrivateFieldSetNode;
 import com.oracle.truffle.js.nodes.access.ReadElementNode;
 import com.oracle.truffle.js.nodes.access.ScopeFrameNode;
 import com.oracle.truffle.js.nodes.access.SuperPropertyReferenceNode;
@@ -842,7 +843,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return node instanceof JSBinaryNode || node instanceof JSUnaryNode ||
                         node instanceof ArrayLiteralNode ||
                         node instanceof com.oracle.truffle.js.nodes.access.PropertyNode || node instanceof GlobalPropertyNode || node instanceof ReadElementNode ||
-                        node instanceof WritePropertyNode || node instanceof WriteElementNode || node instanceof DeletePropertyNode ||
+                        node instanceof WritePropertyNode || node instanceof WriteElementNode || node instanceof PrivateFieldSetNode || node instanceof DeletePropertyNode ||
                         node instanceof JSFunctionCallNode || node instanceof JSNewNode || node instanceof ImportCallNode;
     }
 
