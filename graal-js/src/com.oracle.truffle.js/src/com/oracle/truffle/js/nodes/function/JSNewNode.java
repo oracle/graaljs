@@ -48,7 +48,6 @@ import com.oracle.truffle.api.TruffleLanguage;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
-import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.ImportStatic;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
@@ -61,10 +60,13 @@ import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.interop.UnsupportedTypeException;
 import com.oracle.truffle.api.library.CachedLibrary;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JSNodeUtil;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode;
+import com.oracle.truffle.js.nodes.function.JSFunctionArgumentsNode.ArgumentsState;
 import com.oracle.truffle.js.nodes.instrumentation.JSInputGeneratingNodeWrapper;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.ObjectAllocationTag;
@@ -88,8 +90,10 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
 @ImportStatic({JSConfig.class})
 public abstract class JSNewNode extends JavaScriptNode {
 
-    @Child @Executed protected JavaScriptNode targetNode;
-    @Child private AbstractFunctionArgumentsNode arguments;
+    private static final int NO_STATE_SLOT = -1;
+
+    @Child protected JavaScriptNode targetNode;
+    @Child protected AbstractFunctionArgumentsNode arguments;
 
     protected final JSContext context;
 
@@ -119,7 +123,7 @@ public abstract class JSNewNode extends JavaScriptNode {
     public InstrumentableNode materializeInstrumentableNodes(Set<Class<? extends Tag>> materializedTags) {
         if (materializationNeeded(materializedTags)) {
             JavaScriptNode newTarget = JSInputGeneratingNodeWrapper.create(cloneUninitialized(getTarget(), materializedTags));
-            JSNewNode materialized = JSNewNodeGen.create(context, newTarget, AbstractFunctionArgumentsNode.cloneUninitialized(arguments, materializedTags));
+            JSNewNode materialized = create(context, newTarget, AbstractFunctionArgumentsNode.cloneUninitialized(arguments, materializedTags));
             arguments.materializeInstrumentableArguments();
             transferSourceSectionAndTags(this, materialized);
             return materialized;
@@ -135,6 +139,9 @@ public abstract class JSNewNode extends JavaScriptNode {
     }
 
     public static JSNewNode create(JSContext context, JavaScriptNode function, AbstractFunctionArgumentsNode arguments) {
+        if (arguments.getSpreadArgumentNodes() != null) {
+            return JSNewNodeGen.JSNewWithSpreadNodeGen.create(context, function, arguments);
+        }
         return JSNewNodeGen.create(context, function, arguments);
     }
 
@@ -142,25 +149,49 @@ public abstract class JSNewNode extends JavaScriptNode {
         return targetNode;
     }
 
+    @Override
+    public final Object execute(VirtualFrame frame) {
+        return executeWithTarget(frame, targetNode.execute(frame), NO_STATE_SLOT, null);
+    }
+
+    @Override
+    public final int executeInt(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeInt(frame);
+    }
+
+    @Override
+    public final double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeDouble(frame);
+    }
+
+    @Override
+    public final boolean executeBoolean(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeBoolean(frame);
+    }
+
+    @Override
+    public final void executeVoid(VirtualFrame frame) {
+        super.executeVoid(frame);
+    }
+
+    protected abstract Object executeWithTarget(VirtualFrame frame, Object target, int stateSlot, ArgumentsState state);
+
     @Specialization(guards = "isJSFunction(target)")
-    public Object doNewReturnThis(VirtualFrame frame, JSDynamicObject target,
+    public Object doNewReturnThis(VirtualFrame frame, JSDynamicObject target, int stateSlot, ArgumentsState state,
                     @Cached("createNew()") @Shared JSFunctionCallNode callNew) {
-        int userArgumentCount = arguments.getCount(frame);
-        Object[] args = JSArguments.createInitial(JSFunction.CONSTRUCT, target, userArgumentCount);
-        args = arguments.executeFillObjectArray(frame, args, JSArguments.RUNTIME_ARGUMENT_COUNT);
-        return callNew.executeCall(args);
+        return callNew.executeCall(evaluateArguments(frame, target, JSArguments.RUNTIME_ARGUMENT_COUNT, stateSlot, state));
     }
 
     @Specialization(guards = "isJSProxy(proxy)")
-    protected Object doNewJSProxy(VirtualFrame frame, JSDynamicObject proxy,
+    protected Object doNewJSProxy(VirtualFrame frame, JSDynamicObject proxy, int stateSlot, ArgumentsState state,
                     @Cached("createNew()") @Shared JSFunctionCallNode callNew) {
-        return doNewReturnThis(frame, proxy, callNew);
+        return doNewReturnThis(frame, proxy, stateSlot, state, callNew);
     }
 
     @Specialization(guards = "isJSAdapter(target)")
-    public Object doJSAdapter(VirtualFrame frame, JSDynamicObject target,
+    public Object doJSAdapter(VirtualFrame frame, JSDynamicObject target, int stateSlot, ArgumentsState state,
                     @Cached("createCall()") JSFunctionCallNode callNode) {
-        return callJSAdapterNew(target, getAbstractFunctionArguments(frame), callNode);
+        return callJSAdapterNew(target, evaluateArguments(frame, target, 0, stateSlot, state), callNode);
     }
 
     public static Object callJSAdapterNew(JSDynamicObject adapter, Object[] args, JSFunctionCallNode callNode) {
@@ -172,14 +203,14 @@ public abstract class JSNewNode extends JavaScriptNode {
     }
 
     @Specialization
-    public Object createClassNotFoundError(VirtualFrame frame, JavaPackageObject target) {
-        getAbstractFunctionArguments(frame);
+    public Object createClassNotFoundError(VirtualFrame frame, JavaPackageObject target, int stateSlot, ArgumentsState state) {
+        evaluateArguments(frame, target, 0, stateSlot, state);
         throw Errors.createTypeErrorClassNotFound(target.getPackageName());
     }
 
     @SuppressWarnings("truffle-static-method")
     @Specialization(guards = {"isForeignObject(target)"})
-    public Object doNewForeignObject(VirtualFrame frame, Object target,
+    public Object doNewForeignObject(VirtualFrame frame, Object target, int stateSlot, ArgumentsState state,
                     @Bind Node node,
                     @CachedLibrary(limit = "InteropLibraryLimit") InteropLibrary interop,
                     @Cached ExportValueNode convert,
@@ -188,8 +219,7 @@ public abstract class JSNewNode extends JavaScriptNode {
                     @Cached InlinedConditionProfile isAbstractProf) {
         Object newTarget = target;
         int count = arguments.getCount(frame);
-        Object[] args = new Object[count];
-        args = arguments.executeFillObjectArray(frame, args, 0);
+        Object[] args = evaluateArguments(frame, target, 0, stateSlot, state);
         // We need to convert (e.g., bind functions) before invoking the constructor
         for (int i = 0; i < args.length; i++) {
             args[i] = convert.execute(args[i]);
@@ -232,8 +262,8 @@ public abstract class JSNewNode extends JavaScriptNode {
     }
 
     @Specialization(guards = {"!isJSFunction(target)", "!isJSAdapter(target)", "!isJSProxy(target)", "!isJavaPackage(target)", "!isForeignObject(target)"})
-    public Object createFunctionTypeError(VirtualFrame frame, Object target) {
-        getAbstractFunctionArguments(frame);
+    public Object createFunctionTypeError(VirtualFrame frame, Object target, int stateSlot, ArgumentsState state) {
+        evaluateArguments(frame, target, 0, stateSlot, state);
         return throwFunctionTypeError(target);
     }
 
@@ -248,14 +278,38 @@ public abstract class JSNewNode extends JavaScriptNode {
         }
     }
 
-    private Object[] getAbstractFunctionArguments(VirtualFrame frame) {
-        Object[] args = new Object[arguments.getCount(frame)];
-        args = arguments.executeFillObjectArray(frame, args, 0);
-        return args;
+    protected Object[] evaluateArguments(VirtualFrame frame, Object target, int offset, int stateSlot, ArgumentsState state) {
+        assert stateSlot == NO_STATE_SLOT && state == null;
+        int count = arguments.getCount(frame);
+        Object[] args = offset == 0 ? new Object[count] : JSArguments.createInitial(JSFunction.CONSTRUCT, target, count);
+        return arguments.executeFillObjectArray(frame, args, offset);
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return JSNewNodeGen.create(context, cloneUninitialized(getTarget(), materializedTags), AbstractFunctionArgumentsNode.cloneUninitialized(arguments, materializedTags));
+        return create(context, cloneUninitialized(getTarget(), materializedTags), AbstractFunctionArgumentsNode.cloneUninitialized(arguments, materializedTags));
+    }
+
+    protected abstract static class JSNewWithSpreadNode extends JSNewNode implements ResumableNode.WithObjectState {
+        protected JSNewWithSpreadNode(JSContext context, JavaScriptNode targetNode, AbstractFunctionArgumentsNode arguments) {
+            super(context, targetNode, arguments);
+        }
+
+        @Override
+        public final Object resume(VirtualFrame frame, int stateSlot) {
+            if (getState(frame, stateSlot) instanceof ArgumentsState state) {
+                resetState(frame, stateSlot);
+                return executeWithTarget(frame, state.function(), stateSlot, state);
+            }
+            return executeWithTarget(frame, targetNode.execute(frame), stateSlot, null);
+        }
+
+        @Override
+        protected final Object[] evaluateArguments(VirtualFrame frame, Object target, int offset, int stateSlot, ArgumentsState state) {
+            if (stateSlot == NO_STATE_SLOT) {
+                return super.evaluateArguments(frame, target, offset, stateSlot, state);
+            }
+            return JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments.getSpreadArgumentNodes(), target, JSFunction.CONSTRUCT, offset, this, stateSlot, state);
+        }
     }
 }

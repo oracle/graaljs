@@ -49,8 +49,11 @@ import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode.WithObjectState;
+import com.oracle.truffle.js.nodes.control.YieldException;
 import com.oracle.truffle.js.nodes.instrumentation.JSInputGeneratingNodeWrapper;
 import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
@@ -95,6 +98,45 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
             arguments[i + delta] = args[i].execute(frame);
         }
         return arguments;
+    }
+
+    @ExplodeLoop
+    @SuppressWarnings("unchecked")
+    static Object[] resumeSpreadArguments(VirtualFrame frame, JavaScriptNode[] argumentNodes, Object function, Object receiver, int offset,
+                    WithObjectState resumable, int stateSlot, ArgumentsState state) {
+        assert offset == 0 || offset == JSArguments.RUNTIME_ARGUMENT_COUNT;
+        SimpleArrayList<Object> args;
+        int start;
+        if (state == null) {
+            args = SimpleArrayList.create((long) offset + argumentNodes.length + JSConfig.SpreadArgumentPlaceholderCount);
+            if (offset != 0) {
+                args.addUnchecked(receiver);
+                args.addUnchecked(function);
+            }
+            start = 0;
+        } else {
+            args = (SimpleArrayList<Object>) state.arguments();
+            start = state.argumentIndex();
+        }
+        for (int i = 0; i < argumentNodes.length; i++) {
+            if (i >= start) {
+                try {
+                    JavaScriptNode argument = argumentNodes[i];
+                    if (argument instanceof SpreadArgumentNode spread) {
+                        spread.executeToList(frame, args);
+                    } else {
+                        args.addUncached(argument.execute(frame));
+                    }
+                } catch (YieldException e) {
+                    resumable.setState(frame, stateSlot, new ArgumentsState(function, receiver, i, args));
+                    throw e;
+                }
+            }
+        }
+        return args.toArray();
+    }
+
+    record ArgumentsState(Object function, Object receiver, int argumentIndex, Object arguments) {
     }
 
     @Override
@@ -197,8 +239,8 @@ abstract class SpreadFunctionArgumentsNode extends JSFunctionArgumentsNode {
     }
 
     @Override
-    boolean hasSpread() {
-        return true;
+    JavaScriptNode[] getSpreadArgumentNodes() {
+        return args;
     }
 
     @ExplodeLoop

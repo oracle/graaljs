@@ -71,11 +71,11 @@ import com.oracle.truffle.js.nodes.access.WithVarWrapperNode;
 import com.oracle.truffle.js.nodes.bytecode.JSBytecodeRootNode;
 import com.oracle.truffle.js.nodes.control.ResumableNode;
 import com.oracle.truffle.js.nodes.control.YieldException;
+import com.oracle.truffle.js.nodes.function.JSFunctionArgumentsNode.ArgumentsState;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.EvalCallTag;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Evaluator;
 import com.oracle.truffle.js.runtime.JSArguments;
-import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -86,7 +86,6 @@ import com.oracle.truffle.js.runtime.builtins.JSError;
 import com.oracle.truffle.js.runtime.objects.JSDynamicObject;
 import com.oracle.truffle.js.runtime.objects.ScriptOrModule;
 import com.oracle.truffle.js.runtime.objects.Undefined;
-import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 
 public abstract class EvalNode extends JavaScriptNode implements ResumableNode.WithObjectState {
     private static final int NO_STATE_SLOT = -1;
@@ -136,7 +135,7 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
 
     @Override
     public final Object resume(VirtualFrame frame, int stateSlot) {
-        if (getState(frame, stateSlot) instanceof EvalArgumentsState state) {
+        if (getState(frame, stateSlot) instanceof ArgumentsState state) {
             resetState(frame, stateSlot);
             return executeEvaluated(frame, state.function(), state.receiver(), stateSlot, state);
         }
@@ -163,29 +162,30 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
         super.executeVoid(frame);
     }
 
-    protected abstract Object executeEvaluated(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, EvalArgumentsState state);
+    protected abstract Object executeEvaluated(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, ArgumentsState state);
 
     @Specialization(guards = {"!isEvalOverridden(evalFunction)"})
-    protected Object evalNotOverridden(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, EvalArgumentsState state) {
+    protected Object evalNotOverridden(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, ArgumentsState state) {
         Object[] args = evaluateArguments(frame, evalFunction, receiver, 0, stateSlot, state);
         Object source = args.length == 0 ? Undefined.instance : args[0];
         return directEvalNode.executeWithSource(frame, source);
     }
 
     @Specialization(guards = {"isEvalOverridden(evalFunction)"})
-    protected Object evalOverridden(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, EvalArgumentsState state,
+    protected Object evalOverridden(VirtualFrame frame, Object evalFunction, Object receiver, int stateSlot, ArgumentsState state,
                     @Cached("createCall()") JSFunctionCallNode redirectCall) {
         Object[] args = evaluateArguments(frame, evalFunction, receiver, JSArguments.RUNTIME_ARGUMENT_COUNT, stateSlot, state);
         return redirectCall.executeCall(args);
     }
 
-    private Object[] evaluateArguments(VirtualFrame frame, Object function, Object receiver, int offset, int stateSlot, EvalArgumentsState state) {
+    private Object[] evaluateArguments(VirtualFrame frame, Object function, Object receiver, int offset, int stateSlot, ArgumentsState state) {
         int argCount = arguments.getCount(frame);
         if (stateSlot == NO_STATE_SLOT) {
             return arguments.executeFillObjectArray(frame, createArguments(function, receiver, offset, argCount), offset);
         }
-        if (arguments.hasSpread()) {
-            return resumeSpreadArguments(frame, function, receiver, offset, argCount, stateSlot, state);
+        JavaScriptNode[] spreadArguments = arguments.getSpreadArgumentNodes();
+        if (spreadArguments != null) {
+            return JSFunctionArgumentsNode.resumeSpreadArguments(frame, spreadArguments, function, receiver, offset, this, stateSlot, state);
         }
         return resumeFixedArguments(frame, function, receiver, offset, argCount, stateSlot, state);
     }
@@ -195,7 +195,7 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
     }
 
     @ExplodeLoop
-    private Object[] resumeFixedArguments(VirtualFrame frame, Object function, Object receiver, int offset, int argCount, int stateSlot, EvalArgumentsState state) {
+    private Object[] resumeFixedArguments(VirtualFrame frame, Object function, Object receiver, int offset, int argCount, int stateSlot, ArgumentsState state) {
         Object[] args = state == null ? createArguments(function, receiver, offset, argCount) : Arrays.copyOf((Object[]) state.arguments(), offset + argCount);
         int start = state == null ? 0 : state.argumentIndex();
         for (int i = 0; i < argCount; i++) {
@@ -203,49 +203,12 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
                 try {
                     args[offset + i] = arguments.getArgumentNode(i).execute(frame);
                 } catch (YieldException e) {
-                    setState(frame, stateSlot, new EvalArgumentsState(function, receiver, i, Arrays.copyOf(args, offset + i)));
+                    setState(frame, stateSlot, new ArgumentsState(function, receiver, i, Arrays.copyOf(args, offset + i)));
                     throw e;
                 }
             }
         }
         return args;
-    }
-
-    @ExplodeLoop
-    @SuppressWarnings("unchecked")
-    private Object[] resumeSpreadArguments(VirtualFrame frame, Object function, Object receiver, int offset, int argCount, int stateSlot, EvalArgumentsState state) {
-        SimpleArrayList<Object> args;
-        int start;
-        if (state == null) {
-            args = SimpleArrayList.create((long) offset + argCount + JSConfig.SpreadArgumentPlaceholderCount);
-            if (offset != 0) {
-                args.addUnchecked(receiver);
-                args.addUnchecked(function);
-            }
-            start = 0;
-        } else {
-            args = (SimpleArrayList<Object>) state.arguments();
-            start = state.argumentIndex();
-        }
-        for (int i = 0; i < argCount; i++) {
-            if (i >= start) {
-                try {
-                    JavaScriptNode argument = arguments.getArgumentNode(i);
-                    if (argument instanceof SpreadArgumentNode spread) {
-                        spread.executeToList(frame, args);
-                    } else {
-                        args.addUncached(argument.execute(frame));
-                    }
-                } catch (YieldException e) {
-                    setState(frame, stateSlot, new EvalArgumentsState(function, receiver, i, args));
-                    throw e;
-                }
-            }
-        }
-        return args.toArray();
-    }
-
-    protected record EvalArgumentsState(Object function, Object receiver, int argumentIndex, Object arguments) {
     }
 
     protected final boolean isEvalOverridden(Object function) {

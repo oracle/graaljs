@@ -91,6 +91,7 @@ import com.oracle.truffle.js.nodes.access.PropertyNode;
 import com.oracle.truffle.js.nodes.access.SuperPropertyReferenceNode;
 import com.oracle.truffle.js.nodes.control.ResumableNode;
 import com.oracle.truffle.js.nodes.control.YieldException;
+import com.oracle.truffle.js.nodes.function.JSFunctionArgumentsNode.ArgumentsState;
 import com.oracle.truffle.js.nodes.instrumentation.JSInputGeneratingNodeWrapper;
 import com.oracle.truffle.js.nodes.instrumentation.JSMaterializedInvokeTargetableNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
@@ -679,7 +680,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
     }
 
-    static class CallSpreadNode extends CallNNode {
+    static class CallSpreadNode extends CallNNode implements ResumableNode.WithObjectState {
 
         protected CallSpreadNode(JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode[] arguments, byte flags) {
             super(targetNode, functionNode, arguments, flags);
@@ -688,6 +689,34 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         @Override
         protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
             return executeFillObjectArraySpread(arguments, frame, args, delta);
+        }
+
+        @Override
+        public Object resume(VirtualFrame frame, int stateSlot) {
+            Object state = getState(frame, stateSlot);
+            if (state instanceof ArgumentsState savedArguments) {
+                resetState(frame, stateSlot);
+                return executeCall(JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, savedArguments.function(), savedArguments.receiver(), JSArguments.RUNTIME_ARGUMENT_COUNT,
+                                this, stateSlot, savedArguments));
+            }
+            Object receiver;
+            if (state instanceof CallReceiverState savedReceiver) {
+                resetState(frame, stateSlot);
+                receiver = savedReceiver.receiver();
+            } else {
+                receiver = evaluateReceiver(frame, executeTarget(frame));
+            }
+            Object function;
+            try {
+                function = functionNode.execute(frame);
+            } catch (YieldException e) {
+                setState(frame, stateSlot, new CallReceiverState(receiver));
+                throw e;
+            }
+            return executeCall(JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, function, receiver, JSArguments.RUNTIME_ARGUMENT_COUNT, this, stateSlot, null));
+        }
+
+        private record CallReceiverState(Object receiver) {
         }
 
         @Override

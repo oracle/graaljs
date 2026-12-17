@@ -53,8 +53,8 @@ public abstract class AbstractFunctionArgumentsNode extends JavaScriptBaseNode {
 
     abstract JavaScriptNode getArgumentNode(int index);
 
-    boolean hasSpread() {
-        return false;
+    JavaScriptNode[] getSpreadArgumentNodes() {
+        return null;
     }
 
     public abstract Object[] executeFillObjectArray(VirtualFrame frame, Object[] arguments, int delta);
