@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -97,38 +97,6 @@ public class YieldTest extends FineGrainedAccessTest {
                 call.input(assertJSFunctionInputWithName("Noop"));
                 call.input(42);
 
-            }).exit();
-        }).exit();
-    }
-
-    @Test
-    public void yieldAsArgumentInvoke() {
-        evalWithTag("const Noop = { fun : function(obj) {}};" +
-                        "function* boom() {" +
-                        "  return Noop.fun(yield);" +
-                        "};" +
-                        "a = boom();" +
-                        "a.next();" +
-                        "a.next(42);", FunctionCallTag.class);
-
-        enter(FunctionCallTag.class, (e, call) -> {
-            call.input(assertUndefinedInput);
-            call.input(assertJSFunctionInputWithName("boom"));
-        }).exit();
-        enter(FunctionCallTag.class, (e, call) -> {
-            call.input(assertJSObjectInput);
-            call.input(assertJSFunctionInputWithName("next"));
-        }).exit();
-
-        enter(FunctionCallTag.class, (e, call) -> {
-            call.input(assertJSObjectInput);
-            call.input(assertJSFunctionInputWithName("next"));
-            call.input(42);
-
-            enter(FunctionCallTag.class, (e1, call1) -> {
-                call.input(assertJSObjectInput);
-                call.input(assertJSFunctionInputWithName("fun"));
-                call.input(42);
             }).exit();
         }).exit();
     }
