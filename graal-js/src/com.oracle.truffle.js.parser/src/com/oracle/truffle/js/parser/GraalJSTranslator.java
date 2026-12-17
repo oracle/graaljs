@@ -2693,17 +2693,17 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
 
         if (baseNode.isOptionalChain()) {
-            target = filterOptionalChainTarget(target, baseNode.isOptional());
+            target = filterOptionalChainTarget(target, baseNode.isOptional(), false);
         }
         JavaScriptNode delete = factory.createDeleteProperty(target, key, environment.isStrictMode());
         tagExpression(delete, deleteNode);
         if (baseNode.isOptionalChain()) {
-            delete = factory.createOptionalChain(delete);
+            delete = factory.createOptionalChain(delete, false);
         }
         return delete;
     }
 
-    private JavaScriptNode filterOptionalChainTarget(JavaScriptNode target, boolean optional) {
+    private JavaScriptNode filterOptionalChainTarget(JavaScriptNode target, boolean optional, boolean preserveReceiver) {
         JavaScriptNode innerAccess;
         if (target instanceof OptionalChainNode) {
             innerAccess = ((OptionalChainNode) target).getAccessNode();
@@ -2713,7 +2713,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             innerAccess = target;
         }
         if (optional) {
-            innerAccess = factory.createOptionalChainShortCircuit(innerAccess);
+            innerAccess = factory.createOptionalChainShortCircuit(innerAccess, preserveReceiver);
         }
         return innerAccess;
     }
@@ -2744,7 +2744,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode function = transform(callNode.getFunction());
         JavaScriptNode[] args = transformArgs(callNode.getArgs());
         if (callNode.isOptionalChain()) {
-            function = filterOptionalChainTarget(function, callNode.isOptional());
+            function = filterOptionalChainTarget(function, callNode.isOptional(), true);
         }
         JavaScriptNode call;
         if (callNode.isEval() && args.length >= 1) {
@@ -2763,7 +2763,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
         tagExpression(tagCall(call), callNode);
         if (callNode.isOptionalChain()) {
-            call = factory.createOptionalChain(call);
+            call = factory.createOptionalChain(call, false);
         }
         return call;
     }
@@ -3347,10 +3347,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode createOptionalAccessNode(AccessNode accessNode, JavaScriptNode base) {
-        JavaScriptNode innerAccess = filterOptionalChainTarget(base, accessNode.isOptional());
+        JavaScriptNode innerAccess = filterOptionalChainTarget(base, accessNode.isOptional(), false);
         JavaScriptNode read = createReadProperty(accessNode, innerAccess);
         tagExpression(read, accessNode);
-        return factory.createOptionalChain(read);
+        return factory.createOptionalChain(read, accessNode.isFunction());
     }
 
     private JavaScriptNode createReadProperty(AccessNode accessNode, JavaScriptNode base) {
@@ -3420,9 +3420,9 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode createOptionalIndexNode(IndexNode indexNode, JavaScriptNode base, JavaScriptNode index) {
-        JavaScriptNode read = factory.createReadElementNode(context, filterOptionalChainTarget(base, indexNode.isOptional()), index);
+        JavaScriptNode read = factory.createReadElementNode(context, filterOptionalChainTarget(base, indexNode.isOptional(), false), index);
         tagExpression(read, indexNode);
-        return factory.createOptionalChain(read);
+        return factory.createOptionalChain(read, indexNode.isFunction());
     }
 
     @Override

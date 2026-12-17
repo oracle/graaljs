@@ -1406,12 +1406,12 @@ public class NodeFactory {
         return JSToPropertyKeyWrapperNode.create(key);
     }
 
-    public JavaScriptNode createOptionalChain(JavaScriptNode accessNode) {
-        return OptionalChainNode.createTarget(accessNode);
+    public JavaScriptNode createOptionalChain(JavaScriptNode accessNode, boolean preserveReceiver) {
+        return OptionalChainNode.create(accessNode, preserveReceiver);
     }
 
-    public JavaScriptNode createOptionalChainShortCircuit(JavaScriptNode valueNode) {
-        return OptionalChainNode.createShortCircuit(valueNode);
+    public JavaScriptNode createOptionalChainShortCircuit(JavaScriptNode valueNode, boolean preserveReceiver) {
+        return OptionalChainNode.createShortCircuit(valueNode, preserveReceiver);
     }
 
     public JavaScriptNode createNamedEvaluation(JavaScriptNode expressionNode, JavaScriptNode nameNode) {
