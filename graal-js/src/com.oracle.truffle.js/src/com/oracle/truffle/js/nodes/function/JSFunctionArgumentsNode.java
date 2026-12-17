@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,6 +50,7 @@ import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSInputGeneratingNodeWrapper;
+import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
@@ -80,6 +81,11 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
     @Override
     public int getCount(VirtualFrame frame) {
         return args.length;
+    }
+
+    @Override
+    JavaScriptNode getArgumentNode(int index) {
+        return args[index];
     }
 
     @Override
@@ -117,6 +123,11 @@ class JSFunctionZeroArgumentsNode extends AbstractFunctionArgumentsNode {
     }
 
     @Override
+    JavaScriptNode getArgumentNode(int index) {
+        throw Errors.shouldNotReachHere();
+    }
+
+    @Override
     public Object[] executeFillObjectArray(VirtualFrame frame, Object[] arguments, int delta) {
         return arguments;
     }
@@ -150,6 +161,12 @@ class JSFunctionOneArgumentNode extends AbstractFunctionArgumentsNode {
     }
 
     @Override
+    JavaScriptNode getArgumentNode(int index) {
+        assert index == 0;
+        return child;
+    }
+
+    @Override
     public Object[] executeFillObjectArray(VirtualFrame frame, Object[] arguments, int delta) {
         arguments[delta] = child.execute(frame);
         return arguments;
@@ -177,6 +194,11 @@ abstract class SpreadFunctionArgumentsNode extends JSFunctionArgumentsNode {
     @Override
     public int getCount(VirtualFrame frame) {
         return args.length;
+    }
+
+    @Override
+    boolean hasSpread() {
+        return true;
     }
 
     @ExplodeLoop
