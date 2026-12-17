@@ -67,7 +67,6 @@ import com.oracle.truffle.js.runtime.objects.JSObject;
 import com.oracle.truffle.js.runtime.objects.JSObjectUtil;
 import com.oracle.truffle.js.runtime.objects.PromiseCapabilityRecord;
 import com.oracle.truffle.js.runtime.objects.Undefined;
-import com.oracle.truffle.js.runtime.util.SimpleArrayList;
 
 public abstract class PerformPromiseAllSettledNode extends PerformPromiseAllNode {
 
@@ -87,18 +86,18 @@ public abstract class PerformPromiseAllSettledNode extends PerformPromiseAllNode
     }
 
     @Override
-    protected JSFunctionObject createResolveElementFunction(int index, SimpleArrayList<Object> values, PromiseCapabilityRecord resultCapability, BoxedInt remainingElementsCount) {
+    protected JSFunctionObject createResolveElementFunction(ResolveElementArgs args) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.PromiseAllSettledResolveElement, (c) -> createResolveElementFunctionImpl(c));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setArgs.setValue(function, new ResolveElementArgs(index, values, resultCapability, remainingElementsCount));
+        setArgs.setValue(function, args);
         return function;
     }
 
     @Override
-    protected Object createRejectElementFunction(int index, SimpleArrayList<Object> values, PromiseCapabilityRecord resultCapability, BoxedInt remainingElementsCount) {
+    protected Object createRejectElementFunction(ResolveElementArgs args) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.PromiseAllSettledRejectElement, (c) -> createRejectElementFunctionImpl(c));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setArgs.setValue(function, new ResolveElementArgs(index, values, resultCapability, remainingElementsCount));
+        setArgs.setValue(function, args);
         return function;
     }
 

@@ -137,8 +137,9 @@ public abstract class PerformPromiseAllNode extends PerformPromiseCombinatorNode
             Object nextValue = iteratorValueOrSetDone(iteratorRecord, next);
             values.add(Undefined.instance, this, growProfile);
             Object nextPromise = callResolve.executeCall(JSArguments.createOneArg(constructor, promiseResolve, nextValue));
-            JSFunctionObject resolveElement = createResolveElementFunction(index, values, resultCapability, remainingElementsCount);
-            Object rejectElement = createRejectElementFunction(index, values, resultCapability, remainingElementsCount);
+            ResolveElementArgs args = new ResolveElementArgs(index, values, resultCapability, remainingElementsCount);
+            JSFunctionObject resolveElement = createResolveElementFunction(args);
+            Object rejectElement = createRejectElementFunction(args);
             remainingElementsCount.value++;
             callThen.executeCall(JSArguments.create(nextPromise, getThen.getValue(nextPromise), resolveElement, rejectElement));
         }
@@ -158,7 +159,7 @@ public abstract class PerformPromiseAllNode extends PerformPromiseCombinatorNode
         PerformPromiseThenNode performPromiseThen = getPerformPromiseThenNode();
         for (int index = 0; index < promises.length; index++) {
             values.addUnchecked(Undefined.instance);
-            JSFunctionObject resolveElement = createResolveElementFunction(index, values, resultCapability, remainingElementsCount);
+            JSFunctionObject resolveElement = createResolveElementFunction(new ResolveElementArgs(index, values, resultCapability, remainingElementsCount));
             performPromiseThen.execute(promises[index], resolveElement, resultCapability.getReject(), null);
         }
         return (JSPromiseObject) resultCapability.getPromise();
@@ -172,16 +173,15 @@ public abstract class PerformPromiseAllNode extends PerformPromiseCombinatorNode
         return performPromiseThenNode;
     }
 
-    protected JSFunctionObject createResolveElementFunction(int index, SimpleArrayList<Object> values, PromiseCapabilityRecord resultCapability, BoxedInt remainingElementsCount) {
+    protected JSFunctionObject createResolveElementFunction(ResolveElementArgs args) {
         JSFunctionData functionData = context.getOrCreateBuiltinFunctionData(JSContext.BuiltinFunctionKey.PromiseAllResolveElement, (c) -> createResolveElementFunctionImpl(c));
         JSFunctionObject function = JSFunction.create(getRealm(), functionData);
-        setArgs.setValue(function, new ResolveElementArgs(index, values, resultCapability, remainingElementsCount));
+        setArgs.setValue(function, args);
         return function;
     }
 
-    @SuppressWarnings("unused")
-    protected Object createRejectElementFunction(int index, SimpleArrayList<Object> values, PromiseCapabilityRecord resultCapability, BoxedInt remainingElementsCount) {
-        return resultCapability.getReject();
+    protected Object createRejectElementFunction(ResolveElementArgs args) {
+        return args.capability.getReject();
     }
 
     private static JSFunctionData createResolveElementFunctionImpl(JSContext context) {
