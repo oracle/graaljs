@@ -104,7 +104,6 @@ import com.oracle.truffle.api.nodes.RepeatingNode;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.decorators.DecoratorListEvaluationNode;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JSFrameDescriptor;
 import com.oracle.truffle.js.nodes.JSFrameSlot;
@@ -3454,19 +3453,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return members;
     }
 
-    private DecoratorListEvaluationNode[] transformClassElementsDecorators(List<ClassElement> elements) {
-        DecoratorListEvaluationNode[] decoratedElements = new DecoratorListEvaluationNode[elements.size()];
+    private JavaScriptNode[] transformClassElementsDecorators(List<ClassElement> elements) {
+        JavaScriptNode[] decoratedElements = new JavaScriptNode[elements.size()];
         int i = 0;
         for (ClassElement element : elements) {
-            JavaScriptNode[] decorators = null;
-            if (element.getDecorators() != null) {
-                List<Expression> d = element.getDecorators();
-                decorators = new JavaScriptNode[d.size()];
-                for (int j = 0; j < d.size(); j++) {
-                    decorators[j] = transform(d.get(j));
-                }
-            }
-            decoratedElements[i++] = decorators != null ? factory.createDecoratorListEvaluation(decorators) : null;
+            decoratedElements[i++] = transformClassDecorators(element.getDecorators());
         }
         return decoratedElements;
     }
@@ -3941,8 +3932,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
                 List<ObjectLiteralMemberNode> members = transformPropertyDefinitionList(classNode.getClassElements(), true, classNameSymbol);
 
-                DecoratorListEvaluationNode[] decoratedElementNodes = classNode.hasClassElementDecorators() ? transformClassElementsDecorators(classNode.getClassElements()) : null;
-                JavaScriptNode[] classDecorators = transformClassDecorators(classNode.getDecorators());
+                JavaScriptNode[] decoratedElementNodes = classNode.hasClassElementDecorators() ? transformClassElementsDecorators(classNode.getClassElements()) : null;
+                JavaScriptNode classDecorators = transformClassDecorators(classNode.getDecorators());
 
                 JSWriteFrameSlotNode writeClassBinding = className == null ? null : (JSWriteFrameSlotNode) findScopeVar(className, true).createWriteNode(null);
 
@@ -3966,16 +3957,16 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
     }
 
-    private JavaScriptNode[] transformClassDecorators(List<Expression> decorators) {
-        if (decorators == null) {
-            return EMPTY_NODE_ARRAY;
+    private JavaScriptNode transformClassDecorators(List<Expression> decorators) {
+        if (decorators == null || decorators.isEmpty()) {
+            return null;
         }
         JavaScriptNode[] transformedDecorators = new JavaScriptNode[decorators.size()];
         int i = 0;
         for (Expression e : decorators) {
             transformedDecorators[i++] = transform(e);
         }
-        return transformedDecorators;
+        return factory.createDecoratorListEvaluation(transformedDecorators);
     }
 
     private Environment newClassEnvironment(Scope scope) {

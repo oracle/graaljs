@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,15 +40,17 @@
  */
 package com.oracle.truffle.js.decorators;
 
+import java.util.Objects;
+import java.util.Set;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode;
+import com.oracle.truffle.js.nodes.control.YieldException;
 
-import java.util.Objects;
-import java.util.Set;
-
-public class DecoratorListEvaluationNode extends JavaScriptNode {
+public class DecoratorListEvaluationNode extends JavaScriptNode implements ResumableNode.WithObjectState {
 
     @Children private JavaScriptNode[] decorators;
 
@@ -60,13 +62,31 @@ public class DecoratorListEvaluationNode extends JavaScriptNode {
         this.decorators = Objects.requireNonNull(decorators);
     }
 
-    @ExplodeLoop
     @Override
     public Object[] execute(VirtualFrame frame) {
-        Object[] values = new Object[decorators.length];
-        for (int i = 0; i < decorators.length; i++) {
-            Object maybeDecorator = decorators[i].execute(frame);
-            values[decorators.length - i - 1] = maybeDecorator;
+        return evaluate(frame, new Object[decorators.length], 0, -1);
+    }
+
+    @Override
+    public Object[] resume(VirtualFrame frame, int stateSlot) {
+        if (getStateAndReset(frame, stateSlot) instanceof State state) {
+            return evaluate(frame, state.values, state.index, stateSlot);
+        }
+        return evaluate(frame, new Object[decorators.length], 0, stateSlot);
+    }
+
+    @ExplodeLoop
+    private Object[] evaluate(VirtualFrame frame, Object[] values, int startIndex, int stateSlot) {
+        int i = 0;
+        try {
+            for (; i < decorators.length; i++) {
+                if (i >= startIndex) {
+                    values[decorators.length - i - 1] = decorators[i].execute(frame);
+                }
+            }
+        } catch (YieldException e) {
+            setState(frame, stateSlot, new State(values, i));
+            throw e;
         }
         return values;
     }
@@ -76,4 +96,6 @@ public class DecoratorListEvaluationNode extends JavaScriptNode {
         return new DecoratorListEvaluationNode(cloneUninitialized(decorators, materializedTags));
     }
 
+    private record State(Object[] values, int index) {
+    }
 }
