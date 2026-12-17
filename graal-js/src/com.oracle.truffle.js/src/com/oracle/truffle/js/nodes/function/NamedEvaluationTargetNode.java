@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,18 +40,70 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
+import java.util.Set;
+
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.GenerateWrapper;
 import com.oracle.truffle.api.instrumentation.ProbeNode;
+import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.nodes.control.GeneratorNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode;
+import com.oracle.truffle.js.runtime.Errors;
 
 @GenerateWrapper
 public abstract class NamedEvaluationTargetNode extends JavaScriptNode {
 
     public abstract Object executeWithName(VirtualFrame frame, Object name);
 
+    @SuppressWarnings("unused")
+    protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
+        throw Errors.shouldNotReachHere();
+    }
+
     @Override
     public WrapperNode createWrapper(ProbeNode probe) {
         return new NamedEvaluationTargetNodeWrapper(this, probe);
+    }
+
+    /** Preserves named evaluation for a suspending class expression and its scopes. */
+    static final class GeneratorWrapper extends NamedEvaluationTargetNode implements GeneratorNode {
+        @Child private NamedEvaluationTargetNode target;
+        private final int stateSlot;
+
+        GeneratorWrapper(NamedEvaluationTargetNode target, int stateSlot) {
+            assert target instanceof ResumableNode;
+            this.target = target;
+            this.stateSlot = stateSlot;
+        }
+
+        @Override
+        public Object execute(VirtualFrame frame) {
+            return ((ResumableNode) getTarget()).resume(frame, stateSlot);
+        }
+
+        @Override
+        public Object executeWithName(VirtualFrame frame, Object name) {
+            return getTarget().resumeWithName(frame, name, stateSlot);
+        }
+
+        private NamedEvaluationTargetNode getTarget() {
+            return target instanceof WrapperNode wrapper ? (NamedEvaluationTargetNode) wrapper.getDelegateNode() : target;
+        }
+
+        @Override
+        public boolean hasTag(Class<? extends Tag> tag) {
+            return getTarget().hasTag(tag);
+        }
+
+        @Override
+        public Object getNodeObject() {
+            return getTarget().getNodeObject();
+        }
+
+        @Override
+        protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
+            return new GeneratorWrapper(cloneUninitialized(target, materializedTags), stateSlot);
+        }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -64,7 +64,7 @@ import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.objects.Null;
 import com.oracle.truffle.js.runtime.objects.Undefined;
 
-public abstract class BlockScopeNode extends NamedEvaluationTargetNode implements RepeatingNode {
+public abstract class BlockScopeNode extends NamedEvaluationTargetNode implements RepeatingNode, ResumableNode {
     @Child protected JavaScriptNode block;
 
     protected BlockScopeNode(JavaScriptNode block) {
@@ -123,10 +123,27 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
     @Override
     public Object executeWithName(VirtualFrame frame, Object name) {
         try {
-            return ((NamedEvaluationTargetNode) block).executeWithName(appendScopeFrame(frame), name);
+            return executeBlock(appendScopeFrame(frame), name);
         } finally {
             exitScope(frame);
         }
+    }
+
+    @Override
+    public final JavaScriptNode asResumableNode(int stateSlot) {
+        return block instanceof GeneratorWrapper ? new GeneratorWrapper(this, stateSlot) : ResumableNode.super.asResumableNode(stateSlot);
+    }
+
+    @Override
+    public final Object resume(VirtualFrame frame, int stateSlot) {
+        return resumeWithName(frame, null, stateSlot);
+    }
+
+    @Override
+    protected abstract Object resumeWithName(VirtualFrame frame, Object name, int stateSlot);
+
+    protected final Object executeBlock(VirtualFrame frame, Object name) {
+        return name == null ? block.execute(frame) : ((NamedEvaluationTargetNode) block).executeWithName(frame, name);
     }
 
     public JavaScriptNode getBlock() {
@@ -244,7 +261,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
         }
 
         @Override
-        public Object resume(VirtualFrame frame, int stateSlot) {
+        protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
             // Q: Why do we exit the scope when we yield even though we resume back into it anyway?
             // A: This is in order to allow (side-effect-free) uses of outer block frame slots
             // during resumption before we reach this block scope again.
@@ -259,7 +276,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
             }
             boolean yield = false;
             try {
-                return block.execute(frame);
+                return executeBlock(frame, name);
             } catch (YieldException e) {
                 yield = true;
                 setState(frame, stateSlot, getBlockScope(frame));
@@ -307,7 +324,7 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
      * as metadata to reconstruct the original block structure for debugging purposes and clears the
      * block's frame slots on leave to limit value lifetimes. Not needed for correct execution.
      */
-    public static class VirtualBlockScopeNode extends BlockScopeNode implements ResumableNode {
+    public static class VirtualBlockScopeNode extends BlockScopeNode {
         protected final int start;
         protected final int end;
 
@@ -338,10 +355,10 @@ public abstract class BlockScopeNode extends NamedEvaluationTargetNode implement
         }
 
         @Override
-        public Object resume(VirtualFrame frame, int stateSlot) {
+        protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
             boolean yield = false;
             try {
-                return block.execute(appendScopeFrame(frame));
+                return executeBlock(appendScopeFrame(frame), name);
             } catch (YieldException e) {
                 yield = true;
                 throw e;

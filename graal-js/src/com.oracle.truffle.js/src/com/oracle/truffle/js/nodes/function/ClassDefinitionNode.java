@@ -161,7 +161,17 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
 
     @Override
     public Object resume(VirtualFrame frame, int stateSlot) {
-        return executeWithName(frame, className, getStateAndReset(frame, stateSlot), stateSlot);
+        return resumeWithName(frame, className, stateSlot);
+    }
+
+    @Override
+    protected Object resumeWithName(VirtualFrame frame, Object name, int stateSlot) {
+        return executeWithName(frame, name, getStateAndReset(frame, stateSlot), stateSlot);
+    }
+
+    @Override
+    public JavaScriptNode asResumableNode(int stateSlot) {
+        return hasName ? ResumableNode.WithObjectState.super.asResumableNode(stateSlot) : new GeneratorWrapper(this, stateSlot);
     }
 
     @Override
