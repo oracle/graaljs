@@ -139,6 +139,7 @@ import com.oracle.truffle.js.nodes.control.AbstractBlockNode;
 import com.oracle.truffle.js.nodes.control.BreakNode;
 import com.oracle.truffle.js.nodes.control.BreakTarget;
 import com.oracle.truffle.js.nodes.control.ContinueTarget;
+import com.oracle.truffle.js.nodes.control.DeletePropertyNode;
 import com.oracle.truffle.js.nodes.control.DiscardResultNode;
 import com.oracle.truffle.js.nodes.control.EmptyNode;
 import com.oracle.truffle.js.nodes.control.GeneratorNode;
@@ -841,7 +842,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return node instanceof JSBinaryNode || node instanceof JSUnaryNode ||
                         node instanceof ArrayLiteralNode ||
                         node instanceof com.oracle.truffle.js.nodes.access.PropertyNode || node instanceof GlobalPropertyNode || node instanceof ReadElementNode ||
-                        node instanceof WritePropertyNode || node instanceof WriteElementNode ||
+                        node instanceof WritePropertyNode || node instanceof WriteElementNode || node instanceof DeletePropertyNode ||
                         node instanceof JSFunctionCallNode || node instanceof JSNewNode || node instanceof ImportCallNode;
     }
 
