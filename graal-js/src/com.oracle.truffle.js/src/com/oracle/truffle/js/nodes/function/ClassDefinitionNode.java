@@ -186,44 +186,44 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                             record.startIndex, record.instanceElementIndex, record.staticElementIndex, record.elementDecorators, stateSlot, realm);
         }
 
-        JSDynamicObject protoParent;
-        Object constructorParent;
-        if (state instanceof ClassHeritageRecord heritage) {
-            protoParent = heritage.protoParent;
-            constructorParent = heritage.constructorParent;
+        Object[] decorators;
+        if (state instanceof Object[] evaluatedDecorators) {
+            decorators = evaluatedDecorators;
         } else {
-            protoParent = realm.getObjectPrototype();
-            constructorParent = realm.getFunctionPrototype();
-            if (classHeritageNode != null) {
-                Object superclass = classHeritageNode.execute(frame);
-                if (superclass == Null.instance) {
-                    protoParent = Null.instance;
-                } else if (!isConstructorNode.executeBoolean(superclass)) {
-                    // 6.f. if IsConstructor(superclass) is false, throw a TypeError.
-                    errorBranch.enter();
-                    throw Errors.createTypeError("not a constructor", this);
-                } else if (JSRuntime.isGenerator(superclass)) {
-                    // 6.g.i. if superclass.[[FunctionKind]] is "generator", throw a TypeError
-                    errorBranch.enter();
-                    throw Errors.createTypeError("class cannot extend a generator function", this);
-                } else {
-                    var uncheckedProtoParent = getPrototypeNode.getValue(superclass);
-                    if (uncheckedProtoParent != Null.instance && !JSRuntime.isObject(uncheckedProtoParent)) {
-                        errorBranch.enter();
-                        throw Errors.createTypeError("protoParent is neither Object nor Null", this);
-                    }
-                    protoParent = (JSDynamicObject) uncheckedProtoParent;
-                    constructorParent = superclass;
-                }
-            }
+            decorators = classDecorators != null ? (Object[]) classDecorators.execute(frame) : null;
         }
 
-        Object[] decorators;
-        try {
-            decorators = classDecorators != null ? (Object[]) classDecorators.execute(frame) : null;
-        } catch (YieldException e) {
-            setState(frame, stateSlot, new ClassHeritageRecord(protoParent, constructorParent));
-            throw e;
+        JSDynamicObject protoParent = realm.getObjectPrototype();
+        Object constructorParent = realm.getFunctionPrototype();
+        if (classHeritageNode != null) {
+            Object superclass;
+            try {
+                superclass = classHeritageNode.execute(frame);
+            } catch (YieldException e) {
+                if (decorators != null) {
+                    setState(frame, stateSlot, decorators);
+                }
+                throw e;
+            }
+            if (superclass == Null.instance) {
+                protoParent = Null.instance;
+            } else if (!isConstructorNode.executeBoolean(superclass)) {
+                // 6.f. if IsConstructor(superclass) is false, throw a TypeError.
+                errorBranch.enter();
+                throw Errors.createTypeError("not a constructor", this);
+            } else if (JSRuntime.isGenerator(superclass)) {
+                // 6.g.i. if superclass.[[FunctionKind]] is "generator", throw a TypeError
+                errorBranch.enter();
+                throw Errors.createTypeError("class cannot extend a generator function", this);
+            } else {
+                var uncheckedProtoParent = getPrototypeNode.getValue(superclass);
+                if (uncheckedProtoParent != Null.instance && !JSRuntime.isObject(uncheckedProtoParent)) {
+                    errorBranch.enter();
+                    throw Errors.createTypeError("protoParent is neither Object nor Null", this);
+                }
+                protoParent = (JSDynamicObject) uncheckedProtoParent;
+                constructorParent = superclass;
+            }
         }
 
         /* Let proto be ObjectCreate(protoParent). */
@@ -507,9 +507,6 @@ public final class ClassDefinitionNode extends NamedEvaluationTargetNode impleme
                         setPrivateBrandNode != null,
                         setElementsNode != null,
                         defineConstructorMethodNode.getBlockScopeSlot());
-    }
-
-    private record ClassHeritageRecord(JSDynamicObject protoParent, Object constructorParent) {
     }
 
     private record ClassDefinitionResumptionRecord(

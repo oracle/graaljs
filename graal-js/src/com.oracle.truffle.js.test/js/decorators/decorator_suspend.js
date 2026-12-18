@@ -35,7 +35,7 @@ function decorator(label, kind) {
 function* defineClass() {
     @decorator("first class decorator", "class")
     @(yield "class decorator")
-    class C extends (events.push("evaluate heritage"), superclass) {
+    class C extends (events.push("evaluate heritage"), yield "superclass") {
         @decorator("first method decorator", "method")
         @(yield "method decorator")
         [yield "method key"]() { return 41; }
@@ -53,15 +53,18 @@ function assertYield(expected, result) {
 
 const iterator = defineClass();
 assertYield("class decorator", iterator.next());
-assertYield("method decorator", iterator.next(recordApplication("second class decorator", "class")));
+assertSameContent(["evaluate first class decorator"], events);
+assertYield("superclass", iterator.next(recordApplication("second class decorator", "class")));
+assertSameContent(["evaluate first class decorator", "evaluate heritage"], events);
+assertYield("method decorator", iterator.next(superclass));
 assertYield("method key", iterator.next(recordApplication("second method decorator", "method")));
 assertYield("static method key", iterator.next("method"));
 const result = iterator.next("staticMethod");
 assertTrue(result.done);
 assertSameContent([
+    "evaluate first class decorator",
     "evaluate heritage",
     "get prototype",
-    "evaluate first class decorator",
     "evaluate first method decorator",
     "evaluate static method decorator",
     "apply static method decorator",
