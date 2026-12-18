@@ -357,6 +357,7 @@ suite = {
         "sdk:POLYGLOT",
         "mx:JUNIT",
         "GRAALJS",
+        "truffle:TRUFFLE_TEST",
       ],
       "requires" : [
         "java.scripting",
@@ -660,6 +661,7 @@ suite = {
         "sdk:POLYGLOT",
         "GRAALJS",
         "GRAALJS_SCRIPTENGINE",
+        "truffle:TRUFFLE_TEST",
       ],
       "maven" : False,
     },

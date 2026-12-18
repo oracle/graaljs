@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,25 +40,50 @@
  */
 package com.oracle.truffle.js.scriptengine;
 
+import java.lang.ref.Reference;
+import java.lang.ref.WeakReference;
 import java.util.AbstractMap;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 
 import javax.script.Bindings;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.TypeLiteral;
 import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.graalvm.polyglot.proxy.ProxyObject;
 
 import com.oracle.truffle.js.scriptengine.GraalJSScriptEngine.MagicBindingsOptionSetter;
 
 final class GraalJSBindings extends AbstractMap<String, Object> implements Bindings, AutoCloseable {
     private static final String SCRIPT_CONTEXT_GLOBAL_BINDINGS_IMPORT_FUNCTION_NAME = "importScriptEngineGlobalBindings";
+
+    private static final Source UPDATE_BINDING = GraalJSScriptEngine.createInternalSource("""
+                    (function(key, read) {
+                        try {
+                            var defineProperty = Object.defineProperty;
+                            defineProperty(this, key, {
+                                configurable: true,
+                                get: function() {
+                                    var value = read();
+                                    return value === null ? void 0 : value;
+                                },
+                                set: function(value) {
+                                    defineProperty(this, key, { value: value, writable: true, configurable: true });
+                                }
+                            });
+                        } catch (e) {}
+                    })""");
+    private static final Source DELETE_PROPERTY = GraalJSScriptEngine.createInternalSource("(function(obj, prop) {delete obj[prop]})");
+    private static final Source CLEAR = GraalJSScriptEngine.createInternalSource("(function(obj) {for (var prop in obj) {delete obj[prop]}})");
 
     private static final TypeLiteral<Map<String, Object>> STRING_MAP = new TypeLiteral<>() {
     };
@@ -97,7 +122,7 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
     }
 
     private void initGlobal() {
-        this.global = GraalJSScriptEngine.evalInternal(context, "this").as(STRING_MAP);
+        this.global = context.eval(GraalJSScriptEngine.GLOBAL_THIS).as(STRING_MAP);
         updateEngineBinding();
         updateContextBinding();
     }
@@ -113,24 +138,22 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
     }
 
     private void updateBinding(String key, Object value) {
-        String code = "(function(key, value) {" +
-                        "try {" +
-                        "    Object.defineProperty(this, key, { value: value, writable: true, configurable: true });" +
-                        "} catch (e) {}" +
-                        "})";
-        GraalJSScriptEngine.evalInternal(context, code).execute(key, value);
+        // The default globals must not keep their owning script engine or script context alive.
+        WeakReference<Object> ref = new WeakReference<>(value);
+        ProxyExecutable read = args -> ref.get();
+        context.eval(UPDATE_BINDING).execute(key, read);
     }
 
     private Value deletePropertyFunction() {
         if (this.deleteProperty == null) {
-            this.deleteProperty = GraalJSScriptEngine.evalInternal(context, "(function(obj, prop) {delete obj[prop]})");
+            this.deleteProperty = context.eval(DELETE_PROPERTY);
         }
         return this.deleteProperty;
     }
 
     private Value clearFunction() {
         if (this.clear == null) {
-            this.clear = GraalJSScriptEngine.evalInternal(context, "(function(obj) {for (var prop in obj) {delete obj[prop]}})");
+            this.clear = context.eval(CLEAR);
         }
         return this.clear;
     }
@@ -151,25 +174,64 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
                 throw magicOptionContextInitializedError(name);
             }
         }
-        requireContext();
-        return global.put(name, v);
+        try {
+            requireContext();
+            return global.put(name, v);
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     @Override
     public void clear() {
-        if (context != null) {
-            clearFunction().execute(global);
+        try {
+            if (context != null) {
+                clearFunction().execute(global);
+            }
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    @Override
+    public boolean containsValue(Object value) {
+        try {
+            return super.containsValue(value);
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    @Override
+    public void forEach(BiConsumer<? super String, ? super Object> action) {
+        try {
+            super.forEach(action);
+        } finally {
+            Reference.reachabilityFence(this);
+        }
+    }
+
+    @Override
+    public void replaceAll(BiFunction<? super String, ? super Object, ? extends Object> function) {
+        try {
+            super.replaceAll(function);
+        } finally {
+            Reference.reachabilityFence(this);
         }
     }
 
     @Override
     public Object get(Object key) {
         checkKey((String) key);
-        requireContext();
-        if (engineScriptContext != null) {
-            importGlobalBindings(engineScriptContext);
+        try {
+            requireContext();
+            if (engineScriptContext != null) {
+                importGlobalBindings(engineScriptContext);
+            }
+            return global.get(key);
+        } finally {
+            Reference.reachabilityFence(this);
         }
-        return global.get(key);
     }
 
     private static void checkKey(String key) {
@@ -181,10 +243,14 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
 
     @Override
     public Object remove(Object key) {
-        requireContext();
-        Object prev = get(key);
-        deletePropertyFunction().execute(global, key);
-        return prev;
+        try {
+            requireContext();
+            Object prev = get(key);
+            deletePropertyFunction().execute(global, key);
+            return prev;
+        } finally {
+            Reference.reachabilityFence(this);
+        }
     }
 
     public Context getContext() {
@@ -211,7 +277,7 @@ final class GraalJSBindings extends AbstractMap<String, Object> implements Bindi
 
     void importGlobalBindings(ScriptContext scriptContext) {
         Bindings globalBindings = scriptContext.getBindings(ScriptContext.GLOBAL_SCOPE);
-        if (globalBindings != null && !globalBindings.isEmpty() && this != globalBindings) {
+        if (globalBindings != null && !globalBindings.isEmpty() && this != globalBindings && globalBindings != scriptContext.getBindings(ScriptContext.ENGINE_SCOPE)) {
             ProxyObject bindingsProxy = ProxyObject.fromMap(Collections.unmodifiableMap(globalBindings));
             getContext().getBindings("js").getMember(SCRIPT_CONTEXT_GLOBAL_BINDINGS_IMPORT_FUNCTION_NAME).execute(bindingsProxy);
         }
