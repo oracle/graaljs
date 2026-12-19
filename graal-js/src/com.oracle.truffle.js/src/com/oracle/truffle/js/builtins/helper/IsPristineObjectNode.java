@@ -141,7 +141,7 @@ public abstract class IsPristineObjectNode extends JavaScriptBaseNode {
 
     public abstract boolean execute(JSDynamicObject object);
 
-    @Specialization(guards = {"cachedShape.check(object)"}, assumptions = "getPropertyFinalAssumptions()", limit = "1")
+    @Specialization(guards = {"object.getShape() == cachedShape"}, assumptions = "getPropertyFinalAssumptions()", limit = "1")
     boolean doCached(@SuppressWarnings("unused") JSDynamicObject object,
                     @Cached("object.getShape()") @SuppressWarnings("unused") Shape cachedShape,
                     @Cached(value = "isInstanceAndDoesNotOverwriteProps(cachedShape)") boolean isInstanceAndDoesNotOverwriteProps) {

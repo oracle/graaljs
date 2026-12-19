@@ -63,7 +63,7 @@ public abstract class HasHiddenKeyCacheNode extends JavaScriptBaseNode {
 
     public abstract boolean executeHasHiddenKey(Object object);
 
-    @Specialization(guards = {"cachedShape.check(object)"}, assumptions = {"cachedShape.getValidAssumption()"}, limit = "cacheLimit")
+    @Specialization(guards = {"object.getShape() == cachedShape"}, assumptions = {"cachedShape.getValidAssumption()"}, limit = "cacheLimit")
     protected static boolean doCached(@SuppressWarnings("unused") JSDynamicObject object,
                     @SuppressWarnings("unused") @Cached("object.getShape()") Shape cachedShape,
                     @Cached("doUncached(object)") boolean hasOwnProperty,

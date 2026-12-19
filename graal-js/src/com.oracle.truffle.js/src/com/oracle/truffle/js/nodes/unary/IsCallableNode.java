@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -71,7 +71,7 @@ public abstract class IsCallableNode extends JavaScriptBaseNode {
     public abstract boolean executeBoolean(Object operand);
 
     @SuppressWarnings("unused")
-    @Specialization(guards = {"shape.check(function)", "isJSFunctionShape(shape)"}, limit = "1")
+    @Specialization(guards = {"function.getShape() == shape", "isJSFunctionShape(shape)"}, limit = "1")
     protected static boolean doJSFunctionShape(JSDynamicObject function,
                     @Cached("function.getShape()") Shape shape) {
         return true;

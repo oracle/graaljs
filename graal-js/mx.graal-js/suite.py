@@ -25,7 +25,7 @@ suite = {
         {
            "name" : "regex",
            "subdir" : True,
-           "version" : "91c57307e9b3d9e7767b4c5c02b75ba3bcc1e639",
+           "version" : "5a89e2e591c26e881c3c72a37031ee607e6840b5",
            "urls" : [
                 {"url" : "https://github.com/oracle/graal.git", "kind" : "git"},
             ]
