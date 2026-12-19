@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -64,12 +64,12 @@ public abstract class IsJSClassNode extends JSUnaryNode {
 
     public abstract boolean executeBoolean(Object obj);
 
-    @Specialization(guards = "cachedShape.check(object)", limit = "MAX_SHAPE_COUNT")
+    @Specialization(guards = "object.getShape() == cachedShape", limit = "MAX_SHAPE_COUNT")
     @SuppressWarnings("unused")
     protected static boolean doIsInstanceShape(JSDynamicObject object, //
                     @Cached("object.getShape()") Shape cachedShape, //
                     @Cached("doIsInstance(object)") boolean cachedResult) {
-        return cachedResult && cachedShape.check(object);
+        return cachedResult && object.getShape() == cachedShape;
     }
 
     @Specialization(replaces = "doIsInstanceShape")
