@@ -965,9 +965,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         @Override
         @ExplodeLoop
         protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
-            // Keep the call array separate from the saved prefix so it can be virtualized.
-            Object[] args = state == null ? JSArguments.createInitial(receiver, function, arguments.length)
-                            : Arrays.copyOf((Object[]) state.arguments(), JSArguments.RUNTIME_ARGUMENT_COUNT + arguments.length);
+            Object[] args = state == null ? JSArguments.createInitial(receiver, function, arguments.length) : (Object[]) state.arguments();
             int start = state == null ? 0 : state.argumentIndex();
             for (int i = 0; i < arguments.length; i++) {
                 if (i >= start) {
@@ -975,7 +973,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
                         assert !(arguments[i] instanceof SpreadArgumentNode);
                         args[JSArguments.RUNTIME_ARGUMENT_COUNT + i] = arguments[i].execute(frame);
                     } catch (YieldException e) {
-                        setState(frame, stateSlot, new ArgumentsState(function, receiver, i, Arrays.copyOf(args, JSArguments.RUNTIME_ARGUMENT_COUNT + i)));
+                        setState(frame, stateSlot, new ArgumentsState(function, receiver, i, args));
                         throw e;
                     }
                 }

@@ -40,7 +40,6 @@
  */
 package com.oracle.truffle.js.nodes.function;
 
-import java.util.Arrays;
 import java.util.Set;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -196,14 +195,14 @@ public abstract class EvalNode extends JavaScriptNode implements ResumableNode.W
 
     @ExplodeLoop
     private Object[] resumeFixedArguments(VirtualFrame frame, Object function, Object receiver, int offset, int argCount, int stateSlot, ArgumentsState state) {
-        Object[] args = state == null ? createArguments(function, receiver, offset, argCount) : Arrays.copyOf((Object[]) state.arguments(), offset + argCount);
+        Object[] args = state == null ? createArguments(function, receiver, offset, argCount) : (Object[]) state.arguments();
         int start = state == null ? 0 : state.argumentIndex();
         for (int i = 0; i < argCount; i++) {
             if (i >= start) {
                 try {
                     args[offset + i] = arguments.getArgumentNode(i).execute(frame);
                 } catch (YieldException e) {
-                    setState(frame, stateSlot, new ArgumentsState(function, receiver, i, Arrays.copyOf(args, offset + i)));
+                    setState(frame, stateSlot, new ArgumentsState(function, receiver, i, args));
                     throw e;
                 }
             }
