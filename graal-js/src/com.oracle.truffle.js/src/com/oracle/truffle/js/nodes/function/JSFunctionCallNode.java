@@ -765,15 +765,15 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         public final Object resume(VirtualFrame frame, int stateSlot) {
-            Object state = getState(frame, stateSlot);
-            if (state instanceof InvokeTargetState || state instanceof InvokeArgumentsState) {
-                resetState(frame, stateSlot);
-            }
+            Object state = getStateAndReset(frame, stateSlot);
+            ArgumentsState argumentsState = state instanceof ArgumentsState savedArguments ? savedArguments : null;
 
-            InvokeArgumentsState argumentsState = state instanceof InvokeArgumentsState savedArguments ? savedArguments : null;
-            Object receiver = null;
-            Object function = null;
-            if (argumentsState == null) {
+            Object receiver;
+            Object function;
+            if (argumentsState != null) {
+                receiver = argumentsState.receiver();
+                function = argumentsState.function();
+            } else {
                 Object target;
                 if (state instanceof InvokeTargetState targetState) {
                     target = targetState.target();
@@ -793,15 +793,12 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             return executeCall(createResumableArguments(frame, receiver, function, stateSlot, argumentsState));
         }
 
-        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, @SuppressWarnings("unused") int stateSlot, InvokeArgumentsState state) {
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, @SuppressWarnings("unused") int stateSlot, ArgumentsState state) {
             assert state == null;
             return createArguments(frame, receiver, function);
         }
 
         private record InvokeTargetState(Object target, Object receiver) {
-        }
-
-        protected record InvokeArgumentsState(Object arguments, int argumentIndex) {
         }
 
         protected final Object executeTarget(VirtualFrame frame) {
@@ -917,21 +914,16 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        protected final Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, InvokeArgumentsState state) {
+        protected final Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
             Object arg0;
             try {
                 arg0 = argument0.execute(frame);
             } catch (YieldException e) {
-                InvokeArgumentsState suspendedState = state == null ? new InvokeArgumentsState(JSArguments.createInitial(receiver, function, 1), 0) : state;
+                ArgumentsState suspendedState = state == null ? new ArgumentsState(function, receiver, 0, null) : state;
                 setState(frame, stateSlot, suspendedState);
                 throw e;
             }
-            if (state == null) {
-                return JSArguments.createOneArg(receiver, function, arg0);
-            }
-            Object[] args = (Object[]) state.arguments();
-            args[JSArguments.RUNTIME_ARGUMENT_COUNT] = arg0;
-            return args;
+            return JSArguments.createOneArg(receiver, function, arg0);
         }
 
         @Override
@@ -972,7 +964,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
 
         @Override
         @ExplodeLoop
-        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, InvokeArgumentsState state) {
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
             // Keep the call array separate from the saved prefix so it can be virtualized.
             Object[] args = state == null ? JSArguments.createInitial(receiver, function, arguments.length)
                             : Arrays.copyOf((Object[]) state.arguments(), JSArguments.RUNTIME_ARGUMENT_COUNT + arguments.length);
@@ -983,7 +975,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
                         assert !(arguments[i] instanceof SpreadArgumentNode);
                         args[JSArguments.RUNTIME_ARGUMENT_COUNT + i] = arguments[i].execute(frame);
                     } catch (YieldException e) {
-                        setState(frame, stateSlot, new InvokeArgumentsState(Arrays.copyOf(args, JSArguments.RUNTIME_ARGUMENT_COUNT + i), i));
+                        setState(frame, stateSlot, new ArgumentsState(function, receiver, i, Arrays.copyOf(args, JSArguments.RUNTIME_ARGUMENT_COUNT + i)));
                         throw e;
                     }
                 }
@@ -1036,36 +1028,8 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
-        @ExplodeLoop
-        @SuppressWarnings("unchecked")
-        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, InvokeArgumentsState state) {
-            SimpleArrayList<Object> args;
-            int start;
-            if (state == null) {
-                args = SimpleArrayList.create((long) JSArguments.RUNTIME_ARGUMENT_COUNT + arguments.length + JSConfig.SpreadArgumentPlaceholderCount);
-                args.addUnchecked(receiver);
-                args.addUnchecked(function);
-                start = 0;
-            } else {
-                args = (SimpleArrayList<Object>) state.arguments();
-                start = state.argumentIndex();
-            }
-            for (int i = 0; i < arguments.length; i++) {
-                if (i >= start) {
-                    try {
-                        JavaScriptNode argument = arguments[i];
-                        if (argument instanceof SpreadArgumentNode spread) {
-                            spread.executeToList(frame, args);
-                        } else {
-                            args.addUncached(argument.execute(frame));
-                        }
-                    } catch (YieldException e) {
-                        setState(frame, stateSlot, new InvokeArgumentsState(args, i));
-                        throw e;
-                    }
-                }
-            }
-            return args.toArray();
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+            return JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, function, receiver, JSArguments.RUNTIME_ARGUMENT_COUNT, this, stateSlot, state);
         }
 
         @Override
