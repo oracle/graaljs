@@ -150,6 +150,21 @@ public class GitHub1176 {
         }
     }
 
+    @Test
+    public void testSameValueZero() {
+        try (Context context = JSTest.newContextBuilder().build()) {
+            Value includes = evalUncached(context, "(function (a, b) { return [a].includes(b); })");
+            for (long a : LONGS) {
+                for (Object b : NUMBERS) {
+                    // A long cannot be NaN, so === and SameValueZero agree for these pairs.
+                    Object sameValueZero = expected("===", new Operand(a), new Operand(b));
+                    assertEquals("[" + a + "L].includes(" + b + ")", sameValueZero, includes.execute(a, b).asBoolean());
+                    assertEquals("[" + b + "].includes(" + a + "L)", sameValueZero, includes.execute(b, a).asBoolean());
+                }
+            }
+        }
+    }
+
     private static Value function(Context context, String operator, boolean swapped) {
         String expression = operator.equals("is") ? "Object.is(a, b)" : "a " + operator + " b";
         return evalUncached(context, "(function (" + (swapped ? "b, a" : "a, b") + ") { return " + expression + "; })");

@@ -265,6 +265,16 @@ public abstract class JSIdenticalNode extends JSCompareNode {
         return a == b;
     }
 
+    @Specialization
+    public static boolean doLongAndDouble(long a, double b, @Bind("type()") int type) {
+        return JSRuntime.compareLongDouble(a, b, 1) == 0 && (type != SAME_VALUE || !JSRuntime.isNegativeZero(b));
+    }
+
+    @Specialization
+    public static boolean doDoubleAndLong(double a, long b, @Bind("type()") int type) {
+        return doLongAndDouble(b, a, type);
+    }
+
     @InliningCutoff
     @Specialization(guards = {"isAForeign || isBForeign"}, limit = "InteropLibraryLimit")
     public static boolean doForeignObject(Object a, Object b,
