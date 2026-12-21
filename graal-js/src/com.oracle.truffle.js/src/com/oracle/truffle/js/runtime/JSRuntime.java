@@ -2500,28 +2500,26 @@ public final class JSRuntime {
     }
 
     /**
-     * Compares the mathematical values of a long and a double that is not NaN.
+     * Compares the mathematical values of a long and a double.
      *
-     * @return a negative integer, zero, or a positive integer as {@code a} is less than, equal to,
-     *         or greater than {@code b}
+     * @return {@code nanResult} if {@code b} is NaN. Otherwise, a negative integer, zero, or a
+     *         positive integer as {@code a} is less than, equal to, or greater than {@code b}.
      */
-    public static int compare(long a, double b) {
-        assert !Double.isNaN(b);
-        if (b >= 0x1p63) {
-            // greater than every long (includes Infinity)
+    public static int compareLongDouble(long a, double b, int nanResult) {
+        // Rounding a to double preserves the order whenever the doubles differ.
+        if (a < b) {
             return -1;
-        } else if (b < -0x1p63) {
-            // less than every long (includes -Infinity)
+        } else if (a > b) {
             return 1;
         }
-        // b is in the range of long, so its integer part is converted exactly
-        long integerPart = (long) b;
-        if (a != integerPart) {
-            return a < integerPart ? -1 : 1;
+        if (Double.isNaN(b)) {
+            return nanResult;
         }
-        // the integer part of a double is a double, so the fraction is exact, too
-        double fraction = b - integerPart;
-        return fraction > 0 ? -1 : (fraction < 0 ? 1 : 0);
+        // The doubles compare equal, so b is integral. Only +2^63 is outside the long range.
+        if (b == 0x1p63) {
+            return -1;
+        }
+        return Long.compare(a, (long) b);
     }
 
     @TruffleBoundary

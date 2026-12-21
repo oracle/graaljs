@@ -146,7 +146,7 @@ public abstract class JSEqualNode extends JSCompareNode {
 
     @Specialization
     public static boolean doLongAndDouble(long a, double b) {
-        return !Double.isNaN(b) && JSRuntime.compare(a, b) == 0;
+        return JSRuntime.compareLongDouble(a, b, 1) == 0;
     }
 
     @Specialization
