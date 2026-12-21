@@ -202,6 +202,25 @@ assertSame(globalThis, applySloppyTarget());
     assertSameContent([11, 12], generator.next().value);
 })();
 
+(function testSuspendingApplyEvaluatesTargetOnce() {
+    let targetEvaluations = 0;
+    const holder = {
+        get target() {
+            targetEvaluations++;
+            return collect;
+        }
+    };
+    function* invoke() {
+        return holder.target.apply(yield 'pause', arguments);
+    }
+
+    const generator = invoke(15, 16);
+    assertSame('pause', generator.next().value);
+    assertSame(1, targetEvaluations);
+    assertSameContent([15, 16], generator.next(null).value);
+    assertSame(1, targetEvaluations);
+})();
+
 async function applyAfterAwait() {
     await Promise.resolve();
     return collect.apply(null, arguments);

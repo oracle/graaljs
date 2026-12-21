@@ -46,12 +46,13 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
-import com.oracle.truffle.api.dsl.Executed;
 import com.oracle.truffle.api.dsl.Fallback;
 import com.oracle.truffle.api.dsl.NeverDefault;
 import com.oracle.truffle.api.dsl.Specialization;
+import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.Node;
+import com.oracle.truffle.api.nodes.UnexpectedResultException;
 import com.oracle.truffle.api.object.DynamicObject;
 import com.oracle.truffle.api.object.HiddenKey;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
@@ -70,49 +71,85 @@ import com.oracle.truffle.js.runtime.objects.Undefined;
  * object does not have a field with this private name.
  */
 public abstract class PrivateFieldSetNode extends JavaScriptNode {
-    @Child @Executed protected JavaScriptNode targetNode;
-    @Child @Executed protected JavaScriptNode keyNode;
-    @Child @Executed protected JavaScriptNode valueNode;
+    @Child private JavaScriptNode targetNode;
+    @Child private JavaScriptNode keyNode;
+    @Child private JavaScriptNode valueNode;
+    @Child private JavaScriptNode brandNode;
     protected final JSContext context;
     private final TruffleString keyName;
 
     @NeverDefault
     public static PrivateFieldSetNode create(JSContext context, TruffleString keyName) {
-        return create(null, null, null, context, keyName);
+        return create(null, null, null, null, context, keyName);
     }
 
     @NeverDefault
-    public static PrivateFieldSetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JSContext context, TruffleString keyName) {
-        return PrivateFieldSetNodeGen.create(targetNode, keyNode, valueNode, context, keyName);
+    public static PrivateFieldSetNode create(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JavaScriptNode brandNode, JSContext context, TruffleString keyName) {
+        return PrivateFieldSetNodeGen.create(targetNode, keyNode, valueNode, brandNode, context, keyName);
     }
 
-    protected PrivateFieldSetNode(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JSContext context, TruffleString keyName) {
+    protected PrivateFieldSetNode(JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JavaScriptNode brandNode, JSContext context, TruffleString keyName) {
         this.targetNode = targetNode;
         this.keyNode = keyNode;
         this.valueNode = valueNode;
+        this.brandNode = brandNode;
         this.context = context;
         this.keyName = keyName;
     }
 
-    public abstract Object executeEvaluated(Object target, Object key, Object value);
+    @Override
+    public final Object execute(VirtualFrame frame) {
+        Object target = targetNode.execute(frame);
+        Object key = keyNode.execute(frame);
+        Object value = valueNode.execute(frame);
+        Object brand = brandNode == null ? null : brandNode.execute(frame);
+        return executeEvaluated(target, key, value, brand);
+    }
+
+    @Override
+    public final int executeInt(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeInt(frame);
+    }
+
+    @Override
+    public final double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeDouble(frame);
+    }
+
+    @Override
+    public final boolean executeBoolean(VirtualFrame frame) throws UnexpectedResultException {
+        return super.executeBoolean(frame);
+    }
+
+    @Override
+    public final void executeVoid(VirtualFrame frame) {
+        super.executeVoid(frame);
+    }
+
+    public abstract Object executeEvaluated(Object target, Object key, Object value, Object brand);
 
     @SuppressWarnings("truffle-static-method")
     @Specialization
-    Object doField(JSObject target, HiddenKey key, Object value,
+    Object doField(JSObject target, HiddenKey key, Object value, Object brand,
                     @Bind Node node,
                     @Cached DynamicObject.PutNode putField,
                     @Cached @Shared InlinedBranchProfile errorBranch) {
         if (!putField.executeIfPresent(target, key, value)) {
             errorBranch.enter(node);
-            missing(target, key, value);
+            missing(target, key, value, brand);
         }
         return value;
     }
 
     @Specialization
-    Object doAccessor(JSObject target, Accessor accessor, Object value,
+    Object doAccessor(JSObject target, Accessor accessor, Object value, Object brand,
+                    @Cached PrivateBrandCheckNode brandCheck,
                     @Cached("createCall()") JSFunctionCallNode callNode,
                     @Cached @Shared InlinedBranchProfile errorBranch) {
+        if (brandCheck.executeEvaluated(target, brand) == Undefined.instance) {
+            errorBranch.enter(this);
+            return missing(target, accessor, value, brand);
+        }
         Object setter = accessor.getSetter();
         if (setter == Undefined.instance) {
             errorBranch.enter(this);
@@ -124,12 +161,13 @@ public abstract class PrivateFieldSetNode extends JavaScriptNode {
 
     @TruffleBoundary
     @Fallback
-    Object missing(@SuppressWarnings("unused") Object target, @SuppressWarnings("unused") Object key, @SuppressWarnings("unused") Object value) {
+    Object missing(@SuppressWarnings("unused") Object target, @SuppressWarnings("unused") Object key, @SuppressWarnings("unused") Object value, @SuppressWarnings("unused") Object brand) {
         throw Errors.createTypeErrorCannotSetPrivateMember(keyName, this);
     }
 
     @Override
     protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
-        return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(keyNode, materializedTags), cloneUninitialized(valueNode, materializedTags), context, keyName);
+        return create(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(keyNode, materializedTags), cloneUninitialized(valueNode, materializedTags),
+                        cloneUninitialized(brandNode, materializedTags), context, keyName);
     }
 }

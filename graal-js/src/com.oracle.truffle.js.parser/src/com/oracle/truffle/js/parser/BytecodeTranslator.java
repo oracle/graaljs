@@ -3865,7 +3865,8 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     private ParseResult.Expr createPrivateFieldSet(AccessNode accessNode, ParseResult.Expr base, ParseResult.Expr rhs) {
         VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
         ParseResult.Expr privateName = privateNameVar.emitRead();
-        return factory.createPrivateFieldSet(insertPrivateBrandCheck(base, privateNameVar), privateName, rhs, accessNode.getPrivateNameTS());
+        ParseResult.Expr brand = getPrivateBrandNode(privateNameVar);
+        return factory.createPrivateFieldSet(base, privateName, rhs, brand, accessNode.getPrivateNameTS());
     }
 
     private ParseResult.Expr insertPrivateBrandCheck(ParseResult.Expr base, ParseResult.Expr privateBrand) {
@@ -3877,13 +3878,12 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     }
 
     private ParseResult.Expr insertPrivateBrandCheck(ParseResult.Expr base, VarRef privateNameVar) {
+        return insertPrivateBrandCheck(base, getPrivateBrandNode(privateNameVar));
+    }
+
+    private ParseResult.Expr getPrivateBrandNode(VarRef privateNameVar) {
         JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
-        if (JSFrameUtil.needsPrivateBrandCheck(frameSlot)) {
-            ParseResult.Expr brand = getPrivateBrandNode(frameSlot, privateNameVar);
-            return factory.createPrivateBrandCheck(base, brand);
-        } else {
-            return base;
-        }
+        return JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
     }
 
     private ParseResult.Expr getPrivateBrandNode(JSFrameSlot frameSlot, VarRef privateNameVar) {
@@ -4860,8 +4860,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                 boolean hasInstanceElementDecorators = classNode.getClassElements().stream().anyMatch(element -> !element.isStatic() && element.getDecorators() != null);
                 VarRef classDecoratorsVar = hasClassDecorators ? environment.createTempVar("classDecorators") : null;
                 ParseResult.Expr classDecorators = hasClassDecorators ? classDecoratorsVar.emitRead() : null;
-                // Class decorators are evaluated after the heritage expression but before the
-                // class body, and their values are invoked in reverse source order.
+                // Evaluate the class decorator expressions before the heritage expression.
                 ParseResult.Void initClassDecorators = hasClassDecorators
                                 ? classDecoratorsVar.emitWrite(factory.createDecoratorListEvaluation(transformClassDecorators(classNode.getDecorators())))
                                 : ParseResult.empty();
@@ -4928,7 +4927,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
                                 : ParseResult.empty();
                 ParseResult.Void setInferredClassName = inferredClassName == null ? ParseResult.empty() : factory.createNamedEvaluation(classFunction, inferredClassName);
 
-                classDefinition = createVoidBlock(initCtorParentAndProto, initClassDecorators, initCtor, initCtorPrototype, setInferredClassName, initInstanceFields, initStaticElements,
+                classDefinition = createVoidBlock(initClassDecorators, initCtorParentAndProto, initCtor, initCtorPrototype, setInferredClassName, initInstanceFields, initStaticElements,
                                 initStaticExtraInitializers, initInstanceExtraInitializers, setPrivateBrand, classElements, setElements, setInitializersNode,
                                 writeInternalConstructorBrand, initClassExtraInitializers, applyClassDecorators, writeClassBinding,
                                 runStaticExtraInitializers, initializeStaticElements, runClassExtraInitializers);

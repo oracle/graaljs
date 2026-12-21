@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -46,10 +46,10 @@ import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 
-public final class WithNode extends StatementNode {
+public final class WithNode extends StatementNode implements ResumableNode.WithIntState {
 
-    @Child private JavaScriptNode statement;
     @Child private JavaScriptNode writeActiveObject;
+    @Child private JavaScriptNode statement;
 
     private WithNode(JavaScriptNode expression, JavaScriptNode statement) {
         this.writeActiveObject = expression;
@@ -64,6 +64,19 @@ public final class WithNode extends StatementNode {
     public Object execute(VirtualFrame frame) {
         writeActiveObject.executeVoid(frame);
         return statement.execute(frame);
+    }
+
+    @Override
+    public Object resume(VirtualFrame frame, int stateSlot) {
+        if (getStateAsIntAndReset(frame, stateSlot) == 0) {
+            writeActiveObject.executeVoid(frame);
+        }
+        try {
+            return statement.execute(frame);
+        } catch (YieldException e) {
+            setStateAsInt(frame, stateSlot, 1);
+            throw e;
+        }
     }
 
     @Override

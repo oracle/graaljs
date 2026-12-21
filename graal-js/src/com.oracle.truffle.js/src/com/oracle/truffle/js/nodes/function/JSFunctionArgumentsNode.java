@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -49,7 +49,11 @@ import com.oracle.truffle.api.instrumentation.Tag;
 import com.oracle.truffle.api.nodes.ExplodeLoop;
 import com.oracle.truffle.api.profiles.InlinedBranchProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode.WithObjectState;
+import com.oracle.truffle.js.nodes.control.YieldException;
 import com.oracle.truffle.js.nodes.instrumentation.JSInputGeneratingNodeWrapper;
+import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.util.SimpleArrayList;
@@ -83,12 +87,56 @@ public class JSFunctionArgumentsNode extends AbstractFunctionArgumentsNode {
     }
 
     @Override
+    JavaScriptNode getArgumentNode(int index) {
+        return args[index];
+    }
+
+    @Override
     @ExplodeLoop
     public Object[] executeFillObjectArray(VirtualFrame frame, Object[] arguments, int delta) {
         for (int i = 0; i < args.length; i++) {
             arguments[i + delta] = args[i].execute(frame);
         }
         return arguments;
+    }
+
+    @ExplodeLoop
+    @SuppressWarnings("unchecked")
+    static Object[] resumeSpreadArguments(VirtualFrame frame, JavaScriptNode[] argumentNodes, Object function, Object receiver, int offset,
+                    WithObjectState resumable, int stateSlot, ArgumentsState state) {
+        assert offset == 0 || offset == JSArguments.RUNTIME_ARGUMENT_COUNT;
+        SimpleArrayList<Object> args;
+        int start;
+        if (state == null) {
+            args = SimpleArrayList.create((long) offset + argumentNodes.length + JSConfig.SpreadArgumentPlaceholderCount);
+            if (offset != 0) {
+                args.addUnchecked(receiver);
+                args.addUnchecked(function);
+            }
+            start = 0;
+        } else {
+            args = (SimpleArrayList<Object>) state.arguments();
+            start = state.argumentIndex();
+        }
+        for (int i = 0; i < argumentNodes.length; i++) {
+            if (i >= start) {
+                try {
+                    JavaScriptNode argument = argumentNodes[i];
+                    if (argument instanceof SpreadArgumentNode spread) {
+                        spread.executeToList(frame, args);
+                    } else {
+                        args.addUncached(argument.execute(frame));
+                    }
+                } catch (YieldException e) {
+                    resumable.setState(frame, stateSlot, new ArgumentsState(function, receiver, i, args));
+                    throw e;
+                }
+            }
+        }
+        return args.toArray();
+    }
+
+    record ArgumentsState(Object function, Object receiver, int argumentIndex, Object arguments) {
     }
 
     @Override
@@ -114,6 +162,11 @@ class JSFunctionZeroArgumentsNode extends AbstractFunctionArgumentsNode {
     @Override
     public int getCount(VirtualFrame frame) {
         return 0;
+    }
+
+    @Override
+    JavaScriptNode getArgumentNode(int index) {
+        throw Errors.shouldNotReachHere();
     }
 
     @Override
@@ -150,6 +203,12 @@ class JSFunctionOneArgumentNode extends AbstractFunctionArgumentsNode {
     }
 
     @Override
+    JavaScriptNode getArgumentNode(int index) {
+        assert index == 0;
+        return child;
+    }
+
+    @Override
     public Object[] executeFillObjectArray(VirtualFrame frame, Object[] arguments, int delta) {
         arguments[delta] = child.execute(frame);
         return arguments;
@@ -177,6 +236,11 @@ abstract class SpreadFunctionArgumentsNode extends JSFunctionArgumentsNode {
     @Override
     public int getCount(VirtualFrame frame) {
         return args.length;
+    }
+
+    @Override
+    JavaScriptNode[] getSpreadArgumentNodes() {
+        return args;
     }
 
     @ExplodeLoop

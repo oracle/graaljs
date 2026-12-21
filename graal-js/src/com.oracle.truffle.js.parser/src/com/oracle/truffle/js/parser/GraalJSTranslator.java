@@ -104,7 +104,6 @@ import com.oracle.truffle.api.nodes.RepeatingNode;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.api.source.SourceSection;
 import com.oracle.truffle.api.strings.TruffleString;
-import com.oracle.truffle.js.decorators.DecoratorListEvaluationNode;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.JSFrameDescriptor;
 import com.oracle.truffle.js.nodes.JSFrameSlot;
@@ -123,9 +122,9 @@ import com.oracle.truffle.js.nodes.access.GlobalPropertyNode;
 import com.oracle.truffle.js.nodes.access.JSConstantNode;
 import com.oracle.truffle.js.nodes.access.JSReadFrameSlotNode;
 import com.oracle.truffle.js.nodes.access.JSWriteFrameSlotNode;
-import com.oracle.truffle.js.nodes.access.ObjectLiteralNode;
 import com.oracle.truffle.js.nodes.access.ObjectLiteralNode.ObjectLiteralMemberNode;
 import com.oracle.truffle.js.nodes.access.OptionalChainNode;
+import com.oracle.truffle.js.nodes.access.PrivateFieldSetNode;
 import com.oracle.truffle.js.nodes.access.ReadElementNode;
 import com.oracle.truffle.js.nodes.access.ScopeFrameNode;
 import com.oracle.truffle.js.nodes.access.SuperPropertyReferenceNode;
@@ -140,6 +139,7 @@ import com.oracle.truffle.js.nodes.control.AbstractBlockNode;
 import com.oracle.truffle.js.nodes.control.BreakNode;
 import com.oracle.truffle.js.nodes.control.BreakTarget;
 import com.oracle.truffle.js.nodes.control.ContinueTarget;
+import com.oracle.truffle.js.nodes.control.DeletePropertyNode;
 import com.oracle.truffle.js.nodes.control.DiscardResultNode;
 import com.oracle.truffle.js.nodes.control.EmptyNode;
 import com.oracle.truffle.js.nodes.control.GeneratorNode;
@@ -159,7 +159,6 @@ import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionExpressionNode;
 import com.oracle.truffle.js.nodes.function.JSNewNode;
-import com.oracle.truffle.js.nodes.function.SpreadArgumentNode;
 import com.oracle.truffle.js.nodes.promise.ImportCallNode;
 import com.oracle.truffle.js.nodes.unary.JSUnaryNode;
 import com.oracle.truffle.js.nodes.unary.TypeOfNode;
@@ -840,9 +839,9 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
     private static boolean isSupportedDispersibleExpression(Node node) {
         return node instanceof JSBinaryNode || node instanceof JSUnaryNode ||
-                        node instanceof ArrayLiteralNode || node instanceof ObjectLiteralNode ||
+                        node instanceof ArrayLiteralNode ||
                         node instanceof com.oracle.truffle.js.nodes.access.PropertyNode || node instanceof GlobalPropertyNode || node instanceof ReadElementNode ||
-                        node instanceof WritePropertyNode || node instanceof WriteElementNode ||
+                        node instanceof WritePropertyNode || node instanceof WriteElementNode || node instanceof PrivateFieldSetNode || node instanceof DeletePropertyNode ||
                         node instanceof JSFunctionCallNode || node instanceof JSNewNode || node instanceof ImportCallNode;
     }
 
@@ -851,7 +850,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private static boolean skipOverToChildren(Node node) {
-        return node instanceof ObjectLiteralMemberNode || node instanceof AbstractFunctionArgumentsNode || node instanceof ArrayLiteralNode.SpreadArrayNode || node instanceof SpreadArgumentNode;
+        return node instanceof AbstractFunctionArgumentsNode;
     }
 
     private void extractChildTo(Node child, Node parent, List<JavaScriptNode> extracted) {
@@ -1195,6 +1194,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         assert functionNode.getNumOfParams() == 0 || functionNode.isStrict() || !functionNode.hasSimpleParameterList() : "must not have mapped parameters";
         class DirectArgumentsAccessVisitor extends com.oracle.js.parser.ir.visitor.NodeVisitor<LexicalContext> {
             boolean directArgumentsAccess = true;
+            int applyArgumentsDepth;
 
             DirectArgumentsAccessVisitor(LexicalContext lc) {
                 super(lc);
@@ -1207,6 +1207,35 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
                     directArgumentsAccess = false;
                 }
                 return false;
+            }
+
+            @Override
+            public boolean enterCallNode(CallNode callNode) {
+                if (!directArgumentsAccess) {
+                    return false;
+                }
+                if (callNode.isApplyArguments()) {
+                    applyArgumentsDepth++;
+                }
+                return true;
+            }
+
+            @Override
+            public CallNode leaveCallNode(CallNode callNode) {
+                if (callNode.isApplyArguments()) {
+                    applyArgumentsDepth--;
+                }
+                return callNode;
+            }
+
+            @Override
+            public boolean enterUnaryNode(UnaryNode unaryNode) {
+                TokenType type = unaryNode.tokenType();
+                if (applyArgumentsDepth > 0 && (type == TokenType.AWAIT || type == TokenType.YIELD || type == TokenType.YIELD_STAR)) {
+                    // Suspending apply calls use the ordinary arguments object.
+                    directArgumentsAccess = false;
+                }
+                return directArgumentsAccess;
             }
 
             @Override
@@ -2664,17 +2693,17 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
 
         if (baseNode.isOptionalChain()) {
-            target = filterOptionalChainTarget(target, baseNode.isOptional());
+            target = filterOptionalChainTarget(target, baseNode.isOptional(), false);
         }
         JavaScriptNode delete = factory.createDeleteProperty(target, key, environment.isStrictMode());
         tagExpression(delete, deleteNode);
         if (baseNode.isOptionalChain()) {
-            delete = factory.createOptionalChain(delete);
+            delete = factory.createOptionalChain(delete, false);
         }
         return delete;
     }
 
-    private JavaScriptNode filterOptionalChainTarget(JavaScriptNode target, boolean optional) {
+    private JavaScriptNode filterOptionalChainTarget(JavaScriptNode target, boolean optional, boolean preserveReceiver) {
         JavaScriptNode innerAccess;
         if (target instanceof OptionalChainNode) {
             innerAccess = ((OptionalChainNode) target).getAccessNode();
@@ -2684,7 +2713,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
             innerAccess = target;
         }
         if (optional) {
-            innerAccess = factory.createOptionalChainShortCircuit(innerAccess);
+            innerAccess = factory.createOptionalChainShortCircuit(innerAccess, preserveReceiver);
         }
         return innerAccess;
     }
@@ -2715,7 +2744,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         JavaScriptNode function = transform(callNode.getFunction());
         JavaScriptNode[] args = transformArgs(callNode.getArgs());
         if (callNode.isOptionalChain()) {
-            function = filterOptionalChainTarget(function, callNode.isOptional());
+            function = filterOptionalChainTarget(function, callNode.isOptional(), true);
         }
         JavaScriptNode call;
         if (callNode.isEval() && args.length >= 1) {
@@ -2734,7 +2763,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
         tagExpression(tagCall(call), callNode);
         if (callNode.isOptionalChain()) {
-            call = factory.createOptionalChain(call);
+            call = factory.createOptionalChain(call, false);
         }
         return call;
     }
@@ -3318,10 +3347,10 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode createOptionalAccessNode(AccessNode accessNode, JavaScriptNode base) {
-        JavaScriptNode innerAccess = filterOptionalChainTarget(base, accessNode.isOptional());
+        JavaScriptNode innerAccess = filterOptionalChainTarget(base, accessNode.isOptional(), false);
         JavaScriptNode read = createReadProperty(accessNode, innerAccess);
         tagExpression(read, accessNode);
-        return factory.createOptionalChain(read);
+        return factory.createOptionalChain(read, accessNode.isFunction());
     }
 
     private JavaScriptNode createReadProperty(AccessNode accessNode, JavaScriptNode base) {
@@ -3349,17 +3378,18 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private JavaScriptNode createPrivateFieldSet(AccessNode accessNode, JavaScriptNode base, JavaScriptNode rhs) {
         VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
         JavaScriptNode privateName = privateNameVar.createReadNode();
-        return factory.createPrivateFieldSet(context, insertPrivateBrandCheck(base, privateNameVar), privateName, rhs, accessNode.getPrivateNameTS());
+        JavaScriptNode brand = getPrivateBrandNode(privateNameVar);
+        return factory.createPrivateFieldSet(context, base, privateName, rhs, brand, accessNode.getPrivateNameTS());
     }
 
     private JavaScriptNode insertPrivateBrandCheck(JavaScriptNode base, VarRef privateNameVar) {
+        JavaScriptNode brand = getPrivateBrandNode(privateNameVar);
+        return brand == null ? base : factory.createPrivateBrandCheck(base, brand);
+    }
+
+    private JavaScriptNode getPrivateBrandNode(VarRef privateNameVar) {
         JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
-        if (JSFrameUtil.needsPrivateBrandCheck(frameSlot)) {
-            JavaScriptNode brand = getPrivateBrandNode(frameSlot, privateNameVar);
-            return factory.createPrivateBrandCheck(base, brand);
-        } else {
-            return base;
-        }
+        return JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
     }
 
     private JavaScriptNode getPrivateBrandNode(JSFrameSlot frameSlot, VarRef privateNameVar) {
@@ -3391,9 +3421,9 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private JavaScriptNode createOptionalIndexNode(IndexNode indexNode, JavaScriptNode base, JavaScriptNode index) {
-        JavaScriptNode read = factory.createReadElementNode(context, filterOptionalChainTarget(base, indexNode.isOptional()), index);
+        JavaScriptNode read = factory.createReadElementNode(context, filterOptionalChainTarget(base, indexNode.isOptional(), false), index);
         tagExpression(read, indexNode);
-        return factory.createOptionalChain(read);
+        return factory.createOptionalChain(read, indexNode.isFunction());
     }
 
     @Override
@@ -3423,19 +3453,11 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         return members;
     }
 
-    private DecoratorListEvaluationNode[] transformClassElementsDecorators(List<ClassElement> elements) {
-        DecoratorListEvaluationNode[] decoratedElements = new DecoratorListEvaluationNode[elements.size()];
+    private JavaScriptNode[] transformClassElementsDecorators(List<ClassElement> elements) {
+        JavaScriptNode[] decoratedElements = new JavaScriptNode[elements.size()];
         int i = 0;
         for (ClassElement element : elements) {
-            JavaScriptNode[] decorators = null;
-            if (element.getDecorators() != null) {
-                List<Expression> d = element.getDecorators();
-                decorators = new JavaScriptNode[d.size()];
-                for (int j = 0; j < d.size(); j++) {
-                    decorators[j] = transform(d.get(j));
-                }
-            }
-            decoratedElements[i++] = decorators != null ? factory.createDecoratorListEvaluation(decorators) : null;
+            decoratedElements[i++] = transformClassDecorators(element.getDecorators());
         }
         return decoratedElements;
     }
@@ -3910,8 +3932,8 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
 
                 List<ObjectLiteralMemberNode> members = transformPropertyDefinitionList(classNode.getClassElements(), true, classNameSymbol);
 
-                DecoratorListEvaluationNode[] decoratedElementNodes = classNode.hasClassElementDecorators() ? transformClassElementsDecorators(classNode.getClassElements()) : null;
-                JavaScriptNode[] classDecorators = transformClassDecorators(classNode.getDecorators());
+                JavaScriptNode[] decoratedElementNodes = classNode.hasClassElementDecorators() ? transformClassElementsDecorators(classNode.getClassElements()) : null;
+                JavaScriptNode classDecorators = transformClassDecorators(classNode.getDecorators());
 
                 JSWriteFrameSlotNode writeClassBinding = className == null ? null : (JSWriteFrameSlotNode) findScopeVar(className, true).createWriteNode(null);
 
@@ -3935,16 +3957,16 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
         }
     }
 
-    private JavaScriptNode[] transformClassDecorators(List<Expression> decorators) {
-        if (decorators == null) {
-            return EMPTY_NODE_ARRAY;
+    private JavaScriptNode transformClassDecorators(List<Expression> decorators) {
+        if (decorators == null || decorators.isEmpty()) {
+            return null;
         }
         JavaScriptNode[] transformedDecorators = new JavaScriptNode[decorators.size()];
         int i = 0;
         for (Expression e : decorators) {
             transformedDecorators[i++] = transform(e);
         }
-        return transformedDecorators;
+        return factory.createDecoratorListEvaluation(transformedDecorators);
     }
 
     private Environment newClassEnvironment(Scope scope) {

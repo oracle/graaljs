@@ -59,6 +59,8 @@ import com.oracle.truffle.api.profiles.InlinedConditionProfile;
 import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.access.ArrayLiteralNodeFactory.DefaultArrayLiteralWithSpreadNodeGen;
 import com.oracle.truffle.js.nodes.control.EmptyNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode;
+import com.oracle.truffle.js.nodes.control.YieldException;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags.LiteralTag;
 import com.oracle.truffle.js.runtime.Errors;
@@ -550,47 +552,89 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         }
     }
 
-    abstract static class DefaultArrayLiteralWithSpreadNode extends DefaultArrayLiteralNode {
+    abstract static class DefaultArrayLiteralWithSpreadNode extends DefaultArrayLiteralNode implements ResumableNode.WithObjectState {
 
         DefaultArrayLiteralWithSpreadNode(JSContext context, JavaScriptNode[] elements) {
             super(context, elements);
             assert elements.length > 0;
         }
 
+        @Override
+        public final JSArrayObject execute(VirtualFrame frame) {
+            return executeArray(frame, -1, null);
+        }
+
+        @Override
+        public final int executeInt(VirtualFrame frame) throws UnexpectedResultException {
+            return super.executeInt(frame);
+        }
+
+        @Override
+        public final double executeDouble(VirtualFrame frame) throws UnexpectedResultException {
+            return super.executeDouble(frame);
+        }
+
+        @Override
+        public final boolean executeBoolean(VirtualFrame frame) throws UnexpectedResultException {
+            return super.executeBoolean(frame);
+        }
+
+        @Override
+        public final void executeVoid(VirtualFrame frame) {
+            super.executeVoid(frame);
+        }
+
+        @Override
+        public final Object resume(VirtualFrame frame, int stateSlot) {
+            ArrayState arrayState = getState(frame, stateSlot) instanceof ArrayState saved ? saved : null;
+            if (arrayState != null) {
+                resetState(frame, stateSlot);
+            }
+            return executeArray(frame, stateSlot, arrayState);
+        }
+
+        protected abstract JSArrayObject executeArray(VirtualFrame frame, int stateSlot, ArrayState arrayState);
+
         @ExplodeLoop
         @Specialization
-        public JSArrayObject doDefault(VirtualFrame frame,
+        public JSArrayObject doDefault(VirtualFrame frame, int stateSlot, ArrayState arrayState,
                         @Cached InlinedBranchProfile growProfile,
                         @Cached InlinedConditionProfile holesProfile,
                         @Cached InlinedConditionProfile emptyProfile) {
-            SimpleArrayList<Object> evaluatedElements = new SimpleArrayList<>(elements.length + JSConfig.SpreadArgumentPlaceholderCount);
-            int holeCount = 0;
-            int holesBeforeLastNonEmpty = 0;
-            int arrayOffset = 0;
-            int lastNonEmptyPlusOne = 0;
+            SimpleArrayList<Object> evaluatedElements = arrayState == null ? new SimpleArrayList<>(elements.length + JSConfig.SpreadArgumentPlaceholderCount) : arrayState.elements();
+            int holeCount = arrayState == null ? 0 : arrayState.holeCount();
+            int holesBeforeLastNonEmpty = arrayState == null ? 0 : arrayState.holesBeforeLastNonEmpty();
+            int arrayOffset = arrayState == null ? 0 : arrayState.arrayOffset();
+            int lastNonEmptyPlusOne = arrayState == null ? 0 : arrayState.lastNonEmptyPlusOne();
+            int start = arrayState == null ? 0 : arrayState.elementIndex();
             for (int i = 0; i < elements.length; i++) {
-                JavaScriptNode element = elements[i];
-                Node unwrapped = element;
-                if (element instanceof WrapperNode) {
-                    unwrapped = ((WrapperNode) element).getDelegateNode();
-                }
-                if (unwrapped instanceof EmptyNode) {
-                    evaluatedElements.add(null, this, growProfile);
-                    holeCount++;
-                    if (lastNonEmptyPlusOne == 0) {
-                        arrayOffset++;
+                if (i >= start) {
+                    try {
+                        JavaScriptNode element = elements[i];
+                        Node unwrapped = element instanceof WrapperNode wrapper ? wrapper.getDelegateNode() : element;
+                        if (unwrapped instanceof EmptyNode) {
+                            evaluatedElements.add(null, this, growProfile);
+                            holeCount++;
+                            if (lastNonEmptyPlusOne == 0) {
+                                arrayOffset++;
+                            }
+                        } else if (unwrapped instanceof SpreadArrayNode spread) {
+                            int count = spread.executeToList(frame, evaluatedElements, this, growProfile);
+                            if (count != 0) {
+                                lastNonEmptyPlusOne = evaluatedElements.size();
+                                holesBeforeLastNonEmpty = holeCount;
+                            }
+                        } else {
+                            Object evaluatedElement = element.execute(frame);
+                            evaluatedElements.add(evaluatedElement, this, growProfile);
+                            lastNonEmptyPlusOne = evaluatedElements.size();
+                            holesBeforeLastNonEmpty = holeCount;
+                        }
+                    } catch (YieldException e) {
+                        assert stateSlot >= 0;
+                        setState(frame, stateSlot, new ArrayState(evaluatedElements, holeCount, holesBeforeLastNonEmpty, arrayOffset, lastNonEmptyPlusOne, i));
+                        throw e;
                     }
-                } else if (unwrapped instanceof SpreadArrayNode) {
-                    int count = ((SpreadArrayNode) unwrapped).executeToList(frame, evaluatedElements, this, growProfile);
-                    if (count != 0) {
-                        lastNonEmptyPlusOne = evaluatedElements.size();
-                        holesBeforeLastNonEmpty = holeCount;
-                    }
-                } else {
-                    Object evaluatedElement = element.execute(frame);
-                    evaluatedElements.add(evaluatedElement, this, growProfile);
-                    lastNonEmptyPlusOne = evaluatedElements.size();
-                    holesBeforeLastNonEmpty = holeCount;
                 }
             }
             JSRealm realm = getRealm();
@@ -610,6 +654,9 @@ public abstract class ArrayLiteralNode extends JavaScriptNode {
         @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return DefaultArrayLiteralWithSpreadNodeGen.create(context, cloneUninitialized(elements, materializedTags));
+        }
+
+        protected record ArrayState(SimpleArrayList<Object> elements, int holeCount, int holesBeforeLastNonEmpty, int arrayOffset, int lastNonEmptyPlusOne, int elementIndex) {
         }
     }
 

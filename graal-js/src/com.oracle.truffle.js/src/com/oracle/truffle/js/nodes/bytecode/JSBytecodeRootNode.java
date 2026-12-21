@@ -1812,7 +1812,17 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         @Specialization
         public static Object doObject(TruffleString keyName, Object target, Object key, Object value,
                         @Cached(parameters = {"$rootNode.getJSContext()", "keyName"}) PrivateFieldSetNode privateFieldSet) {
-            return privateFieldSet.executeEvaluated(target, key, value);
+            return privateFieldSet.executeEvaluated(target, key, value, null);
+        }
+    }
+
+    @Operation
+    @ConstantOperand(type = TruffleString.class, name = "keyName")
+    public static final class PrivateAccessorSet {
+        @Specialization
+        public static Object doObject(TruffleString keyName, Object target, Object key, Object value, Object brand,
+                        @Cached(parameters = {"$rootNode.getJSContext()", "keyName"}) PrivateFieldSetNode privateFieldSet) {
+            return privateFieldSet.executeEvaluated(target, key, value, brand);
         }
     }
 

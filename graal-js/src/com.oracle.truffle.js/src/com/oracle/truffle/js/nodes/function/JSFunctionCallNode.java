@@ -89,6 +89,9 @@ import com.oracle.truffle.js.nodes.access.OptionalChainNode.ShortCircuitTargetab
 import com.oracle.truffle.js.nodes.access.PropertyGetNode;
 import com.oracle.truffle.js.nodes.access.PropertyNode;
 import com.oracle.truffle.js.nodes.access.SuperPropertyReferenceNode;
+import com.oracle.truffle.js.nodes.control.ResumableNode;
+import com.oracle.truffle.js.nodes.control.YieldException;
+import com.oracle.truffle.js.nodes.function.JSFunctionArgumentsNode.ArgumentsState;
 import com.oracle.truffle.js.nodes.instrumentation.JSInputGeneratingNodeWrapper;
 import com.oracle.truffle.js.nodes.instrumentation.JSMaterializedInvokeTargetableNode;
 import com.oracle.truffle.js.nodes.instrumentation.JSTags;
@@ -677,7 +680,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
     }
 
-    static class CallSpreadNode extends CallNNode {
+    static class CallSpreadNode extends CallNNode implements ResumableNode.WithObjectState {
 
         protected CallSpreadNode(JavaScriptNode targetNode, JavaScriptNode functionNode, JavaScriptNode[] arguments, byte flags) {
             super(targetNode, functionNode, arguments, flags);
@@ -686,6 +689,34 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         @Override
         protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
             return executeFillObjectArraySpread(arguments, frame, args, delta);
+        }
+
+        @Override
+        public Object resume(VirtualFrame frame, int stateSlot) {
+            Object state = getState(frame, stateSlot);
+            if (state instanceof ArgumentsState savedArguments) {
+                resetState(frame, stateSlot);
+                return executeCall(JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, savedArguments.function(), savedArguments.receiver(), JSArguments.RUNTIME_ARGUMENT_COUNT,
+                                this, stateSlot, savedArguments));
+            }
+            Object receiver;
+            if (state instanceof CallReceiverState savedReceiver) {
+                resetState(frame, stateSlot);
+                receiver = savedReceiver.receiver();
+            } else {
+                receiver = evaluateReceiver(frame, executeTarget(frame));
+            }
+            Object function;
+            try {
+                function = functionNode.execute(frame);
+            } catch (YieldException e) {
+                setState(frame, stateSlot, new CallReceiverState(receiver));
+                throw e;
+            }
+            return executeCall(JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, function, receiver, JSArguments.RUNTIME_ARGUMENT_COUNT, this, stateSlot, null));
+        }
+
+        private record CallReceiverState(Object receiver) {
         }
 
         @Override
@@ -699,7 +730,7 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
      * {@code true}, target not only serves as the this argument of the call, but also the target
      * object for the member expression that retrieves the function.
      */
-    public abstract static class InvokeNode extends JSFunctionCallNode {
+    public abstract static class InvokeNode extends JSFunctionCallNode implements ResumableNode.WithObjectState {
         @Child protected JavaScriptNode targetNode;
         @Child protected JSTargetableNode functionTargetNode;
 
@@ -730,6 +761,44 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
             Object function = executeFunctionWithTarget(frame, target, receiver);
             // Note that the arguments must not be evaluated before the target.
             return executeCall(createArguments(frame, receiver, function));
+        }
+
+        @Override
+        public final Object resume(VirtualFrame frame, int stateSlot) {
+            Object state = getStateAndReset(frame, stateSlot);
+            ArgumentsState argumentsState = state instanceof ArgumentsState savedArguments ? savedArguments : null;
+
+            Object receiver;
+            Object function;
+            if (argumentsState != null) {
+                receiver = argumentsState.receiver();
+                function = argumentsState.function();
+            } else {
+                Object target;
+                if (state instanceof InvokeTargetState targetState) {
+                    target = targetState.target();
+                    receiver = targetState.receiver();
+                } else {
+                    target = executeTarget(frame);
+                    receiver = evaluateReceiver(frame, target);
+                }
+                try {
+                    function = executeFunctionWithTarget(frame, target, receiver);
+                } catch (YieldException e) {
+                    setState(frame, stateSlot, new InvokeTargetState(target, receiver));
+                    throw e;
+                }
+            }
+
+            return executeCall(createResumableArguments(frame, receiver, function, stateSlot, argumentsState));
+        }
+
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, @SuppressWarnings("unused") int stateSlot, ArgumentsState state) {
+            assert state == null;
+            return createArguments(frame, receiver, function);
+        }
+
+        private record InvokeTargetState(Object target, Object receiver) {
         }
 
         protected final Object executeTarget(VirtualFrame frame) {
@@ -845,6 +914,19 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         }
 
         @Override
+        protected final Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+            Object arg0;
+            try {
+                arg0 = argument0.execute(frame);
+            } catch (YieldException e) {
+                ArgumentsState suspendedState = state == null ? new ArgumentsState(function, receiver, 0, null) : state;
+                setState(frame, stateSlot, suspendedState);
+                throw e;
+            }
+            return JSArguments.createOneArg(receiver, function, arg0);
+        }
+
+        @Override
         protected JavaScriptNode copyUninitialized(Set<Class<? extends Tag>> materializedTags) {
             return new Invoke1Node(cloneUninitialized(targetNode, materializedTags), cloneUninitialized(functionTargetNode, materializedTags), cloneUninitialized(argument0, materializedTags), flags);
         }
@@ -878,6 +960,25 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         protected final Object[] createArguments(VirtualFrame frame, Object target, Object function) {
             Object[] args = JSArguments.createInitial(target, function, arguments.length);
             return executeFillObjectArray(frame, args, JSArguments.RUNTIME_ARGUMENT_COUNT);
+        }
+
+        @Override
+        @ExplodeLoop
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+            Object[] args = state == null ? JSArguments.createInitial(receiver, function, arguments.length) : (Object[]) state.arguments();
+            int start = state == null ? 0 : state.argumentIndex();
+            for (int i = 0; i < arguments.length; i++) {
+                if (i >= start) {
+                    try {
+                        assert !(arguments[i] instanceof SpreadArgumentNode);
+                        args[JSArguments.RUNTIME_ARGUMENT_COUNT + i] = arguments[i].execute(frame);
+                    } catch (YieldException e) {
+                        setState(frame, stateSlot, new ArgumentsState(function, receiver, i, args));
+                        throw e;
+                    }
+                }
+            }
+            return args;
         }
 
         @ExplodeLoop
@@ -922,6 +1023,11 @@ public abstract class JSFunctionCallNode extends JavaScriptNode implements JavaS
         @Override
         protected Object[] executeFillObjectArray(VirtualFrame frame, Object[] args, int delta) {
             return executeFillObjectArraySpread(arguments, frame, args, delta);
+        }
+
+        @Override
+        protected Object[] createResumableArguments(VirtualFrame frame, Object receiver, Object function, int stateSlot, ArgumentsState state) {
+            return JSFunctionArgumentsNode.resumeSpreadArguments(frame, arguments, function, receiver, JSArguments.RUNTIME_ARGUMENT_COUNT, this, stateSlot, state);
         }
 
         @Override

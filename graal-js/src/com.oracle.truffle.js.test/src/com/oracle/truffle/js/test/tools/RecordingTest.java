@@ -185,6 +185,26 @@ public class RecordingTest extends JSTest {
         assertEquals(15, script.run(testHelper.getRealm()));
     }
 
+    @Test
+    public void testSuspendingApply() throws IOException {
+        JSContext context = testHelper.getJSContext();
+        Source source = Source.newBuilder(JavaScriptLanguage.ID, """
+                        function target() {}
+                        target.apply = function (receiver, args) {
+                          return Object.prototype.toString.call(args);
+                        };
+                        function* invoke() {
+                          return target.apply(yield 0, arguments);
+                        }
+                        const iterator = invoke(42);
+                        iterator.next();
+                        iterator.next(null).value;
+                        """, "snapshotTest.js").build();
+        byte[] snapshot = createSnapshot(context, source, "", "");
+        ScriptNode script = ((JSParser) context.getEvaluator()).parseScript(context, source, ByteBuffer.wrap(snapshot));
+        assertEquals(Strings.fromJavaString("[object Arguments]"), script.run(testHelper.getRealm()));
+    }
+
     private static byte[] createSnapshot(JSContext context, Source source, String prefix, String suffix) throws IOException {
         if (context.getLanguageOptions().bytecodeInterpreter()) {
             ScriptNode script = JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, source, false, prefix, suffix);

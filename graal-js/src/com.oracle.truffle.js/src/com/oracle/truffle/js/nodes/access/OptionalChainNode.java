@@ -66,18 +66,20 @@ public final class OptionalChainNode extends JavaScriptNode {
         this.result = result;
     }
 
-    public static JavaScriptNode createTarget(JavaScriptNode chainNode) {
+    public static JavaScriptNode create(JavaScriptNode chainNode, boolean preserveReceiver) {
         Object result = (chainNode instanceof DeletePropertyNode) ? Boolean.TRUE : Undefined.instance;
-        if (chainNode instanceof JSTargetableNode) {
-            return new OptionalTargetableNode((JSTargetableNode) chainNode, result);
+        // Only call references need to retain separate target and value evaluation. Value
+        // wrappers let the suspension pass replace their children with resumable expressions.
+        if (preserveReceiver && chainNode instanceof JSTargetableNode targetable) {
+            return new OptionalTargetableNode(targetable, result);
         } else {
             return new OptionalChainNode(chainNode, result);
         }
     }
 
-    public static JavaScriptNode createShortCircuit(JavaScriptNode expressionNode) {
-        if (expressionNode instanceof JSTargetableNode) {
-            return new ShortCircuitTargetableNode((JSTargetableNode) expressionNode);
+    public static JavaScriptNode createShortCircuit(JavaScriptNode expressionNode, boolean preserveReceiver) {
+        if (preserveReceiver && expressionNode instanceof JSTargetableNode targetable) {
+            return new ShortCircuitTargetableNode(targetable);
         }
         return new ShortCircuitNode(expressionNode);
     }

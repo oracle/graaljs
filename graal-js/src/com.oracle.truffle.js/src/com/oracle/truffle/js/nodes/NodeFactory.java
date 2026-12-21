@@ -1024,7 +1024,7 @@ public class NodeFactory {
     }
 
     public JavaScriptNode createClassDefinition(JSContext context, JSFunctionExpressionNode constructorFunction, JavaScriptNode classHeritage, ObjectLiteralMemberNode[] members,
-                    JSWriteFrameSlotNode writeClassBinding, JSWriteFrameSlotNode writeInternalConstructorBrand, JavaScriptNode[] classDecorators, DecoratorListEvaluationNode[] memberDecorators,
+                    JSWriteFrameSlotNode writeClassBinding, JSWriteFrameSlotNode writeInternalConstructorBrand, JavaScriptNode classDecorators, JavaScriptNode[] memberDecorators,
                     TruffleString className, int instanceFieldCount, int staticFieldCount, boolean hasPrivateInstanceMethods, boolean hasInstanceFieldsOrAccessors, JSFrameSlot blockScopeSlot) {
         return ClassDefinitionNode.create(context, constructorFunction, classHeritage, members,
                         writeClassBinding, writeInternalConstructorBrand, className, classDecorators, memberDecorators,
@@ -1369,8 +1369,8 @@ public class NodeFactory {
         return PrivateFieldGetNode.create(target, key, context, keyName);
     }
 
-    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, TruffleString keyName) {
-        return PrivateFieldSetNode.create(targetNode, indexNode, valueNode, context, keyName);
+    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JavaScriptNode brandNode, TruffleString keyName) {
+        return PrivateFieldSetNode.create(targetNode, keyNode, valueNode, brandNode, context, keyName);
     }
 
     public ObjectLiteralMemberNode createPrivateFieldMember(JavaScriptNode keyNode, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode) {
@@ -1406,12 +1406,12 @@ public class NodeFactory {
         return JSToPropertyKeyWrapperNode.create(key);
     }
 
-    public JavaScriptNode createOptionalChain(JavaScriptNode accessNode) {
-        return OptionalChainNode.createTarget(accessNode);
+    public JavaScriptNode createOptionalChain(JavaScriptNode accessNode, boolean preserveReceiver) {
+        return OptionalChainNode.create(accessNode, preserveReceiver);
     }
 
-    public JavaScriptNode createOptionalChainShortCircuit(JavaScriptNode valueNode) {
-        return OptionalChainNode.createShortCircuit(valueNode);
+    public JavaScriptNode createOptionalChainShortCircuit(JavaScriptNode valueNode, boolean preserveReceiver) {
+        return OptionalChainNode.createShortCircuit(valueNode, preserveReceiver);
     }
 
     public JavaScriptNode createNamedEvaluation(JavaScriptNode expressionNode, JavaScriptNode nameNode) {
