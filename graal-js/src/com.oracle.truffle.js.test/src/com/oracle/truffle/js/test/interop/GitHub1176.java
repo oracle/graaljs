@@ -164,10 +164,6 @@ public class GitHub1176 {
     }
 
     private static void check(String operator, long a, Object b, Value function, boolean swapped) {
-        if (operator.equals("is") && b instanceof Double && (a > (1L << 53) || a < -(1L << 53))) {
-            // Object.is compares a long beyond the safe integers with a double as Numbers
-            return;
-        }
         if (swapped) {
             assertEquals(b + " " + operator + " " + a + "L", expected(operator, new Operand(b), new Operand(a)), result(function.execute(a, b)));
         } else {
