@@ -144,7 +144,7 @@ public abstract class JSModuloNode extends JSBinaryNode {
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {
-                    "doInt", "doIntNegative", "doDouble", "doBigInteger", "doBigIntegerZeroDivision"})
+                    "doInt", "doIntNegative", "doLongAndInt", "doDouble", "doBigInteger", "doBigIntegerZeroDivision"})
     public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSModuloNode nestedModuloNode,
