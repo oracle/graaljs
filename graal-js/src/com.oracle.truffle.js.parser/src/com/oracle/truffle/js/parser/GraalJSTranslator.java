@@ -159,7 +159,6 @@ import com.oracle.truffle.js.nodes.function.FunctionRootNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionCallNode;
 import com.oracle.truffle.js.nodes.function.JSFunctionExpressionNode;
 import com.oracle.truffle.js.nodes.function.JSNewNode;
-import com.oracle.truffle.js.nodes.function.SpreadArgumentNode;
 import com.oracle.truffle.js.nodes.promise.ImportCallNode;
 import com.oracle.truffle.js.nodes.unary.JSUnaryNode;
 import com.oracle.truffle.js.nodes.unary.TypeOfNode;
@@ -851,7 +850,7 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     }
 
     private static boolean skipOverToChildren(Node node) {
-        return node instanceof ObjectLiteralMemberNode || node instanceof AbstractFunctionArgumentsNode || node instanceof ArrayLiteralNode.SpreadArrayNode || node instanceof SpreadArgumentNode;
+        return node instanceof AbstractFunctionArgumentsNode;
     }
 
     private void extractChildTo(Node child, Node parent, List<JavaScriptNode> extracted) {
