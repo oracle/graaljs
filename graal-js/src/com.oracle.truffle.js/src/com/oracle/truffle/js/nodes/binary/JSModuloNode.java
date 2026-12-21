@@ -58,6 +58,7 @@ import com.oracle.truffle.js.nodes.JavaScriptNode;
 import com.oracle.truffle.js.nodes.cast.JSToNumericNode;
 import com.oracle.truffle.js.runtime.BigInt;
 import com.oracle.truffle.js.runtime.Errors;
+import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 
 @OperationProxy.Proxyable
@@ -102,6 +103,19 @@ public abstract class JSModuloNode extends JSBinaryNode {
         return result;
     }
 
+    public static boolean isNonNegativeSafeInteger(long a) {
+        return a >= 0 && a <= JSRuntime.MAX_SAFE_INTEGER_LONG;
+    }
+
+    /**
+     * The remainder of a non-negative safe integer and an int is the same whether it is computed
+     * with integers or, as for other long values, with doubles. It is never negative zero.
+     */
+    @Specialization(guards = {"isNonNegativeSafeInteger(a)", "b != 0"})
+    public static int doLongAndInt(long a, int b) {
+        return (int) (a % b);
+    }
+
     @Specialization
     public static double doDouble(double a, double b) {
         return a % b;
@@ -130,7 +144,7 @@ public abstract class JSModuloNode extends JSBinaryNode {
     }
 
     @Specialization(guards = {"!hasOverloadedOperators(a)", "!hasOverloadedOperators(b)"}, replaces = {
-                    "doInt", "doIntNegative", "doDouble", "doBigInteger", "doBigIntegerZeroDivision"})
+                    "doInt", "doIntNegative", "doLongAndInt", "doDouble", "doBigInteger", "doBigIntegerZeroDivision"})
     public static Object doGeneric(Object a, Object b,
                     @Bind Node node,
                     @Cached JSModuloNode nestedModuloNode,

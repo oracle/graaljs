@@ -110,6 +110,26 @@ public abstract class JSLessOrEqualNode extends JSCompareNode {
     }
 
     @Specialization
+    public static boolean doLongAndInt(long a, int b) {
+        return a <= b;
+    }
+
+    @Specialization
+    public static boolean doIntAndLong(int a, long b) {
+        return a <= b;
+    }
+
+    @Specialization
+    public static boolean doLongAndDouble(long a, double b) {
+        return JSRuntime.compareLongDouble(a, b, 1) <= 0;
+    }
+
+    @Specialization
+    public static boolean doDoubleAndLong(double a, long b) {
+        return JSRuntime.compareLongDouble(b, a, -1) >= 0;
+    }
+
+    @Specialization
     public static boolean doDouble(double a, double b) {
         return a <= b;
     }
