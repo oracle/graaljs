@@ -53,6 +53,44 @@ for (const [assign, expected] of [[Counter.assign, 42], [Counter.add, 43]]) {
     assertSame(1, replacement.value);
 }
 
+{
+    class ReturnObject {
+        constructor(object) {
+            return object;
+        }
+    }
+
+    class Stamp extends ReturnObject {
+        set #x(value) {
+            this.value = value;
+        }
+
+        static *assign(object) {
+            return object.#x = yield "value";
+        }
+
+        static assignSync(object, rhs) {
+            return object.#x = rhs();
+        }
+    }
+
+    const object = {};
+    const iterator = Stamp.assign(object);
+    assertSame("value", iterator.next().value);
+    new Stamp(object);
+    const { done, value } = iterator.next(42);
+    assertTrue(done);
+    assertSame(42, value);
+    assertSame(42, object.value);
+
+    const syncObject = {};
+    assertSame(43, Stamp.assignSync(syncObject, () => {
+        new Stamp(syncObject);
+        return 43;
+    }));
+    assertSame(43, syncObject.value);
+}
+
 async function testAwait() {
     const original = new Counter();
     let target = original;

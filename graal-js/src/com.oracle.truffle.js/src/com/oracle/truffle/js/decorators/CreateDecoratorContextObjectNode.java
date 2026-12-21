@@ -631,7 +631,7 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
         JavaScriptRootNode setter = new JavaScriptRootNode(context.getLanguage()) {
             @Child private PrivateFieldSetNode privateFieldSet = PrivateFieldSetNode.create(AccessIndexedArgumentNode.create(0),
                             PropertyNode.createGetHidden(context, AccessFunctionNode.create(), BACKING_STORAGE_KEY),
-                            AccessIndexedArgumentNode.create(1), context, privateName);
+                            AccessIndexedArgumentNode.create(1), null, context, privateName);
 
             @Override
             public Object execute(VirtualFrame frame) {
@@ -677,9 +677,8 @@ public abstract class CreateDecoratorContextObjectNode extends JavaScriptBaseNod
     protected static JSFunctionData createSetterForPrivateAccessor(JSContext context, TruffleString privateName) {
         CompilerAsserts.neverPartOfCompilation();
         CallTarget callTarget = new JavaScriptRootNode(context.getLanguage()) {
-            @Child private PrivateFieldSetNode privateSetNode = PrivateFieldSetNode.create(
-                            PrivateBrandCheckNode.create(AccessIndexedArgumentNode.create(0), new DecoratorPrivateBrandNode(context)),
-                            new DecoratorPrivateMemberNode(context), AccessIndexedArgumentNode.create(1), context, privateName);
+            @Child private PrivateFieldSetNode privateSetNode = PrivateFieldSetNode.create(AccessIndexedArgumentNode.create(0),
+                            new DecoratorPrivateMemberNode(context), AccessIndexedArgumentNode.create(1), new DecoratorPrivateBrandNode(context), context, privateName);
 
             @Override
             public Object execute(VirtualFrame frame) {

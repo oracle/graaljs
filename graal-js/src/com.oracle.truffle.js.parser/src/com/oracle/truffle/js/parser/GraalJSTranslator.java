@@ -3379,17 +3379,18 @@ final class GraalJSTranslator extends com.oracle.js.parser.ir.visitor.Translator
     private JavaScriptNode createPrivateFieldSet(AccessNode accessNode, JavaScriptNode base, JavaScriptNode rhs) {
         VarRef privateNameVar = environment.findLocalVar(accessNode.getPrivateNameTS());
         JavaScriptNode privateName = privateNameVar.createReadNode();
-        return factory.createPrivateFieldSet(context, insertPrivateBrandCheck(base, privateNameVar), privateName, rhs, accessNode.getPrivateNameTS());
+        JavaScriptNode brand = getPrivateBrandNode(privateNameVar);
+        return factory.createPrivateFieldSet(context, base, privateName, rhs, brand, accessNode.getPrivateNameTS());
     }
 
     private JavaScriptNode insertPrivateBrandCheck(JavaScriptNode base, VarRef privateNameVar) {
+        JavaScriptNode brand = getPrivateBrandNode(privateNameVar);
+        return brand == null ? base : factory.createPrivateBrandCheck(base, brand);
+    }
+
+    private JavaScriptNode getPrivateBrandNode(VarRef privateNameVar) {
         JSFrameSlot frameSlot = privateNameVar.getFrameSlot();
-        if (JSFrameUtil.needsPrivateBrandCheck(frameSlot)) {
-            JavaScriptNode brand = getPrivateBrandNode(frameSlot, privateNameVar);
-            return factory.createPrivateBrandCheck(base, brand);
-        } else {
-            return base;
-        }
+        return JSFrameUtil.needsPrivateBrandCheck(frameSlot) ? getPrivateBrandNode(frameSlot, privateNameVar) : null;
     }
 
     private JavaScriptNode getPrivateBrandNode(JSFrameSlot frameSlot, VarRef privateNameVar) {

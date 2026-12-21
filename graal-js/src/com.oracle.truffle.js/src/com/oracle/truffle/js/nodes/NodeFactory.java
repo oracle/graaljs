@@ -1369,8 +1369,8 @@ public class NodeFactory {
         return PrivateFieldGetNode.create(target, key, context, keyName);
     }
 
-    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode indexNode, JavaScriptNode valueNode, TruffleString keyName) {
-        return PrivateFieldSetNode.create(targetNode, indexNode, valueNode, context, keyName);
+    public JavaScriptNode createPrivateFieldSet(JSContext context, JavaScriptNode targetNode, JavaScriptNode keyNode, JavaScriptNode valueNode, JavaScriptNode brandNode, TruffleString keyName) {
+        return PrivateFieldSetNode.create(targetNode, keyNode, valueNode, brandNode, context, keyName);
     }
 
     public ObjectLiteralMemberNode createPrivateFieldMember(JavaScriptNode keyNode, boolean isStatic, JavaScriptNode valueNode, JSWriteFrameSlotNode writePrivateNode) {

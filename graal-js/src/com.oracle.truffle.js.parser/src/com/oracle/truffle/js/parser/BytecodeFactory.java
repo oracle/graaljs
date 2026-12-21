@@ -3396,12 +3396,22 @@ public final class BytecodeFactory {
         };
     }
 
-    public ParseResult.Expr createPrivateFieldSet(ParseResult.Expr targetNode, ParseResult.Expr indexNode, ParseResult.Expr valueNode, TruffleString keyName) {
+    public ParseResult.Expr createPrivateFieldSet(ParseResult.Expr target, ParseResult.Expr key, ParseResult.Expr value, ParseResult.Expr brand, TruffleString keyName) {
+        if (brand != null) {
+            return b -> {
+                b.beginPrivateAccessorSet(keyName);
+                target.accept(b);
+                key.accept(b);
+                value.accept(b);
+                brand.accept(b);
+                b.endPrivateAccessorSet();
+            };
+        }
         return b -> {
             b.beginPrivateFieldSet(keyName);
-            targetNode.accept(b);
-            indexNode.accept(b);
-            valueNode.accept(b);
+            target.accept(b);
+            key.accept(b);
+            value.accept(b);
             b.endPrivateFieldSet();
         };
     }
