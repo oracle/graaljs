@@ -242,7 +242,8 @@ public final class GraalJSEvaluator implements JSParser {
     public ScriptNode evalCompile(JSContext context, String sourceCode, String name) {
         try {
             context.checkEvalAllowed();
-            return JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, Source.newBuilder(JavaScriptLanguage.ID, sourceCode, name).build(), false, "", "");
+            Source source = Source.newBuilder(JavaScriptLanguage.ID, sourceCode, name).build();
+            return JavaScriptTranslator.translateScript(NodeFactory.getInstance(context), context, source, context.getParserOptions().strict(), "", "");
         } catch (com.oracle.js.parser.ParserException e) {
             throw Errors.createSyntaxError(e, context);
         }

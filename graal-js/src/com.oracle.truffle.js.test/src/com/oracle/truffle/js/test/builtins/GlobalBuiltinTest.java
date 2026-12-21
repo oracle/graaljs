@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -58,6 +58,7 @@ import org.junit.Test;
 
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.test.JSTest;
 
 /**
@@ -97,6 +98,20 @@ public class GlobalBuiltinTest extends JSTest {
 
         // int input, no radix
         assertEquals(123, testHelper.run("parseInt(123)"));
+    }
+
+    @Test
+    public void testLoadScriptStrictMode() {
+        for (String load : List.of("load", "loadWithNewGlobal")) {
+            String code = "'use strict'; " + load + "({name: 'test.js', script: 'undeclared = 42'});";
+            // A loaded script does not inherit the caller's strictness.
+            try (Context context = JSTest.newContextBuilder().build()) {
+                assertEquals(42, context.eval(JavaScriptLanguage.ID, code).asInt());
+            }
+            try (Context context = JSTest.newContextBuilder().option(JSContextOptions.STRICT_NAME, "true").build()) {
+                assertThrows(() -> context.eval(JavaScriptLanguage.ID, code), JSErrorType.ReferenceError);
+            }
+        }
     }
 
     @Test
