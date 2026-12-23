@@ -346,6 +346,10 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite, mx_benchmark.Avera
         return str(destination)
 
     def _options(self, bmSuiteArgs):
+        return self._parse_options(tuple(bmSuiteArgs))
+
+    @functools.lru_cache(maxsize=1)
+    def _parse_options(self, bmSuiteArgs):
         parser = argparse.ArgumentParser(prog=self.name())
         parser.add_argument('--single-realm', action='store_true', help='Run each workload component in a separate GraalJS or V8 process')
         parser.add_argument('--profile', action='store_true', help='Collect iteration samples and average all iterations after warmup')
@@ -491,14 +495,17 @@ class JetStream3BenchmarkSuite(mx_benchmark.VmBenchmarkSuite, mx_benchmark.Avera
 
     def benchmarkList(self, bmSuiteArgs):
         options = self._options(bmSuiteArgs)
-        workloads = self._workloads(tuple(bmSuiteArgs))
+        workloads = self._workloads(bmSuiteArgs)
         unknown = options.schedules.keys() - {'*'} - set(workloads)
         if unknown:
             mx.abort("Unknown JetStream workloads: " + ', '.join(sorted(unknown)))
         return workloads
 
-    @functools.lru_cache(maxsize=1)
     def _workloads(self, bmSuiteArgs):
+        return self._discover_workloads(tuple(bmSuiteArgs))
+
+    @functools.lru_cache(maxsize=1)
+    def _discover_workloads(self, bmSuiteArgs):
         vm = self.get_vm_registry().get_vm_from_suite_args(bmSuiteArgs)
         cmd = self._cli_command(bmSuiteArgs, ['--dump-test-list'], self._options(bmSuiteArgs))
         # A previously used VM can still carry its measurement tracker.
