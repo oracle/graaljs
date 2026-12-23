@@ -492,10 +492,6 @@
     "filePath" : "mjsunit/es6/block-sloppy-function.js",
     "status" : "FAIL"
   }, {
-    "filePath" : "mjsunit/es6/classes-constructor.js",
-    "status" : "FAIL",
-    "comment" : "TODO: evaluate (V8 tests update 2019-10-15)"
-  }, {
     "filePath" : "mjsunit/es6/classes-subclass-builtins.js",
     "status" : "FAIL"
   }, {
@@ -1519,10 +1515,6 @@
     "status" : "FAIL",
     "comment" : "TODO: evaluate (V8 tests update 2019-05-21)"
   }, {
-    "filePath" : "mjsunit/regress/regress-6733.js",
-    "status" : "FAIL",
-    "comment" : "TODO: evaluate (V8 tests update 2017-09-06)"
-  }, {
     "filePath" : "mjsunit/regress/regress-677685.js",
     "runInIsolation" : true,
     "comment" : "test with (expected) stack overflows that might influence other tests"
@@ -1969,10 +1961,6 @@
     "filePath" : "mjsunit/regress/regress-crbug-762874-2.js",
     "status" : "SKIP",
     "comment" : "Fails randomly with OutOfMemoryError"
-  }, {
-    "filePath" : "mjsunit/regress/regress-crbug-768875.js",
-    "status" : "FAIL",
-    "comment" : "TODO: evaluate (V8 tests update 2018-10-29)"
   }, {
     "filePath" : "mjsunit/regress/regress-crbug-770581.js",
     "status" : "FAIL",

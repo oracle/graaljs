@@ -51,6 +51,7 @@ import com.oracle.js.parser.ir.Module.ImportPhase;
 import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.runtime.JSContextOptions;
+import com.oracle.truffle.js.runtime.JSErrorType;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -63,6 +64,25 @@ import com.oracle.truffle.js.test.JSTest;
 import com.oracle.truffle.js.test.TestHelper;
 
 public class RealmBuiltinTest {
+
+    @Test
+    public void testRealmEvalPreservesScriptBindings() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").build()) {
+            Value result = context.eval(JavaScriptLanguage.ID, """
+                            const id = Realm.createAllowCrossRealmAccess();
+                            Realm.eval(id, '"use strict"; let x = 20; const y = 22; class Marker {}; var value = 42; function answer() { return x + y; }');
+                            Realm.eval(id, 'x + y === value && answer() === value && typeof Marker === "function"');
+                            """);
+            Assert.assertTrue(result.asBoolean());
+        }
+    }
+
+    @Test
+    public void testRealmEvalDisabled() {
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.V8_REALM_BUILTIN_NAME, "true").option(JSContextOptions.ALLOW_EVAL_NAME, "false").build()) {
+            JSTest.assertThrows(() -> context.eval(JavaScriptLanguage.ID, "Realm.eval(Realm.create(), '6 * 7')"), JSErrorType.EvalError);
+        }
+    }
 
     @Test
     public void testRealmBuiltinNotShared() {

@@ -48,14 +48,17 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.io.Reader;
+import java.io.StreamTokenizer;
+import java.io.StringReader;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.StringTokenizer;
+import java.util.List;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.CompilerDirectives;
@@ -265,7 +268,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
                 case readline:
                     return JSGlobalReadLineNodeGen.create(context, builtin, false, new JavaScriptNode[]{JSConstantNode.createUndefined()});
                 case read:
-                    return JSGlobalReadFullyNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                    return JSGlobalReadFullyNodeGen.create(context, builtin, true, args().fixedArgs(1).varArgs().createArgumentNodes(context));
                 case readbuffer:
                     return JSGlobalReadBufferNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
             }
@@ -386,7 +389,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
                 case readLine:
                     return JSGlobalReadLineNodeGen.create(context, builtin, true, args().fixedArgs(1).createArgumentNodes(context));
                 case readFully:
-                    return JSGlobalReadFullyNodeGen.create(context, builtin, args().fixedArgs(1).createArgumentNodes(context));
+                    return JSGlobalReadFullyNodeGen.create(context, builtin, false, args().fixedArgs(1).varArgs().createArgumentNodes(context));
                 case parseToJSON:
                     return GlobalNashornExtensionParseToJSONNodeGen.create(context, builtin, args().fixedArgs(3).createArgumentNodes(context));
                 case exec:
@@ -472,18 +475,12 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             JSRealm realm = getRealm();
             TruffleLanguage.Env env = realm.getEnv();
             JSDynamicObject globalObj = realm.getGlobalObject();
-            StringTokenizer tok = new StringTokenizer(cmd);
-            String[] cmds = new String[tok.countTokens()];
-            for (int i = 0; tok.hasMoreTokens(); i++) {
-                cmds[i] = tok.nextToken();
-            }
-
             int exitCode = 0;
             String outStr = "";
             String errStr = "";
             Process process = null;
             try {
-                TruffleProcessBuilder builder = env.newProcessBuilder(cmds);
+                TruffleProcessBuilder builder = env.newProcessBuilder(tokenizeCommand(cmd));
 
                 Object envObj = JSObject.get(globalObj, Strings.DOLLAR_ENV);
                 if (JSGuards.isJSObject(envObj)) {
@@ -535,6 +532,20 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             JSObject.set(globalObj, Strings.$_EXIT, exitCode);
 
             return outStrTS;
+        }
+
+        private static String[] tokenizeCommand(String command) throws IOException {
+            StreamTokenizer tokens = new StreamTokenizer(new StringReader(command));
+            tokens.resetSyntax();
+            tokens.wordChars(0, 255);
+            tokens.whitespaceChars(0, ' ');
+            tokens.quoteChar('"');
+            tokens.quoteChar('\'');
+            List<String> arguments = new ArrayList<>();
+            while (tokens.nextToken() != StreamTokenizer.TT_EOF) {
+                arguments.add(tokens.sval);
+            }
+            return arguments.toArray(String[]::new);
         }
     }
 
@@ -1657,17 +1668,26 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
      */
     public abstract static class JSGlobalReadFullyNode extends JSBuiltinNode {
         private static final int BUFFER_SIZE = 2048;
+        private static final TruffleString BINARY = Strings.constant("binary");
+        private final boolean supportsBinary;
 
-        public JSGlobalReadFullyNode(JSContext context, JSBuiltin builtin) {
+        public JSGlobalReadFullyNode(JSContext context, JSBuiltin builtin, boolean supportsBinary) {
             super(context, builtin);
+            this.supportsBinary = supportsBinary;
         }
 
         @Specialization
         @TruffleBoundary(transferToInterpreterOnException = false)
-        protected TruffleString read(Object fileParam) {
-            TruffleFile file = getFileFromArgument(fileParam, getRealm().getEnv());
+        protected Object read(Object fileParam, Object[] arguments) {
+            JSRealm realm = getRealm();
+            TruffleFile file = getFileFromArgument(fileParam, realm.getEnv());
+            // d8 recognizes the format argument only when exactly two arguments were supplied.
+            boolean binary = supportsBinary && arguments.length == 1 && Strings.equals(JSRuntime.toString(arguments[0]), BINARY);
 
             try {
+                if (binary) {
+                    return JSGlobalReadBufferNode.readImpl(getContext(), realm, file);
+                }
                 return readImpl(file.newBufferedReader());
             } catch (Exception ex) {
                 throw Errors.createErrorFromException(ex);
@@ -1705,19 +1725,20 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
             TruffleFile file = getFileFromArgument(fileParam, realm.getEnv());
 
             try {
-                final byte[] bytes = file.readAllBytes();
-
-                final JSDynamicObject arrayBuffer;
-                if (getContext().isOptionDirectByteBuffer()) {
-                    ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
-                    buffer.put(0, bytes);
-                    arrayBuffer = JSArrayBuffer.createDirectArrayBuffer(getContext(), realm, buffer);
-                } else {
-                    arrayBuffer = JSArrayBuffer.createArrayBuffer(getContext(), realm, bytes);
-                }
-                return arrayBuffer;
+                return readImpl(getContext(), realm, file);
             } catch (Exception ex) {
                 throw Errors.createErrorFromException(ex);
+            }
+        }
+
+        private static JSDynamicObject readImpl(JSContext context, JSRealm realm, TruffleFile file) throws IOException {
+            byte[] bytes = file.readAllBytes();
+            if (context.isOptionDirectByteBuffer()) {
+                ByteBuffer buffer = ByteBuffer.allocateDirect(bytes.length);
+                buffer.put(0, bytes);
+                return JSArrayBuffer.createDirectArrayBuffer(context, realm, buffer);
+            } else {
+                return JSArrayBuffer.createArrayBuffer(context, realm, bytes);
             }
         }
     }
