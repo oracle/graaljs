@@ -45,6 +45,7 @@ import java.util.Set;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.GenerateUncached;
 import com.oracle.truffle.api.dsl.NeverDefault;
+import com.oracle.truffle.api.dsl.ReportPolymorphism;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.frame.VirtualFrame;
 import com.oracle.truffle.api.instrumentation.Tag;
@@ -118,6 +119,7 @@ public abstract class GetPrototypeNode extends JavaScriptBaseNode {
         return (JSDynamicObject) prototypeLocation.get(obj, shape);
     }
 
+    @ReportPolymorphism.Megamorphic
     @Specialization(guards = "!isJSProxy(obj)", replaces = "doCachedShape")
     static JSDynamicObject doGeneric(JSDynamicObject obj) {
         return JSObjectUtil.getPrototype(obj);
