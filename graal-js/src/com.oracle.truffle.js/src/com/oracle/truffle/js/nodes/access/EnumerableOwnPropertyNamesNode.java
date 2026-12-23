@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,7 @@ import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Exclusive;
@@ -148,7 +149,9 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
                         properties.add(element, this, growProfile);
                     }
                 }
+                TruffleSafepoint.poll(this);
             }
+            reportLoopCount(this, ownKeysSize);
             return new UnmodifiableArrayList<>(properties.toArray());
         }
     }
@@ -210,6 +213,7 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
                         element = key;
                     }
                     list.addUnchecked(element);
+                    TruffleSafepoint.poll(node);
                 }
                 for (int i = 0; i < memberCount; i++) {
                     Object objectKey = members.readArrayElement(keysObj, i);
@@ -228,7 +232,9 @@ public abstract class EnumerableOwnPropertyNamesNode extends JavaScriptBaseNode 
                         element = key;
                     }
                     list.addUnchecked(element);
+                    TruffleSafepoint.poll(node);
                 }
+                reportLoopCount(node, size);
                 return new UnmodifiableArrayList<>(list.toArray());
             }
             // fall through
