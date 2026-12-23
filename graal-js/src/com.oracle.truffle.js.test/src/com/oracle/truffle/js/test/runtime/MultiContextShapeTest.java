@@ -96,6 +96,50 @@ public class MultiContextShapeTest {
         testSameShapeAcrossContexts("class C extends null {} C;");
     }
 
+    /**
+     * The prototype of objects of more shapes than {@code GetPrototypeNode} caches, by built-ins that
+     * all call sites share.
+     */
+    @Test
+    public void prototypeOfManyShapes() {
+        Source source = Source.create(ID, """
+                        (function() {
+                            const classes = [
+                                class { constructor() { this.a = 1; } },
+                                class { constructor() { this.b = 1; } },
+                                class { constructor() { this.c = 1; } },
+                                class { constructor() { this.d = 1; } },
+                                class extends Array {},
+                                class { constructor() { return new Proxy(this, {}); } }
+                            ];
+                            const objects = classes.map(c => new c());
+                            const same = (o, c) => Object.getPrototypeOf(o) === c.prototype;
+                            const sameByReflect = (o, c) => Reflect.getPrototypeOf(o) === c.prototype;
+                            const instance = (o, c) => o instanceof c;
+                            const derived = (o, c) => Object.create(o) instanceof c;
+                            const checks = [same, sameByReflect, instance, derived];
+                            for (let i = 0; i < 100; i++) {
+                                objects.forEach((o, j) => classes.forEach((c, k) => checks.forEach((check, l) => {
+                                    if (check(o, c) !== (j === k)) {
+                                        throw new Error(`object ${j}, class ${k}, check ${l}`);
+                                    }
+                                })));
+                                // each object becomes an instance of the previous class
+                                objects.forEach((o, j) => Object.setPrototypeOf(o, classes.at(j - 1).prototype));
+                                objects.push(objects.shift());
+                            }
+                            return Object.getPrototypeOf(Object.create(null)) === null && !(Object.create(null) instanceof Object);
+                        })();
+                        """);
+        try (Engine engine = JSTest.newEngineBuilder().build()) {
+            for (int i = 0; i < 2; i++) {
+                try (Context context = JSTest.newContextBuilder().engine(engine).build()) {
+                    assertTrue(context.eval(source).asBoolean());
+                }
+            }
+        }
+    }
+
     @Test
     public void regExpGroupsShape() {
         String[] expressions = {
