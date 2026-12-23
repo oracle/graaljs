@@ -46,6 +46,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.Engine;
+import org.graalvm.polyglot.PolyglotAccess;
 import org.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.Test;
 
@@ -100,6 +101,43 @@ public class TestV8TaskQueueTest {
                             Promise.resolve().then(() => events.push('initial microtask'));
                             """);
             assertEquals("initial microtask,child,child microtask,parent,nested task", context.eval("js", "events.join(',')").asString());
+        }
+    }
+
+    @Test
+    public void testNestedInteropDoesNotDrainTasks() {
+        try (Context context = newTestContextBuilder().allowPolyglotAccess(PolyglotAccess.ALL).build()) {
+            context.eval("js", """
+                            const events = [];
+                            const child = Realm.createAllowCrossRealmAccess();
+                            Realm.global(child).events = events;
+                            setTimeout(() => {
+                                events.push('begin');
+                                setTimeout(() => events.push('parent'));
+                                Realm.eval(child, "setTimeout(() => events.push('child'))");
+                                Promise.resolve().then(() => events.push('microtask'));
+                                Polyglot.eval('js', '42');
+                                events.push('end');
+                            });
+                            """);
+            assertEquals("begin,end,microtask,parent,child", context.eval("js", "events.join(',')").asString());
+        }
+    }
+
+    @Test
+    public void testNestedInteropInRejectionHandlerDoesNotDrainTasks() {
+        try (Context context = newTestContextBuilder().allowPolyglotAccess(PolyglotAccess.ALL).option(JSContextOptions.UNHANDLED_REJECTIONS_NAME, "handler").build()) {
+            context.eval("js", """
+                            const events = [];
+                            Graal.setUnhandledPromiseRejectionHandler(() => {
+                                events.push('begin');
+                                setTimeout(() => events.push('timer'));
+                                Polyglot.eval('js', '42');
+                                events.push('end');
+                            });
+                            Promise.reject('unhandled');
+                            """);
+            assertEquals("begin,end,timer", context.eval("js", "events.join(',')").asString());
         }
     }
 

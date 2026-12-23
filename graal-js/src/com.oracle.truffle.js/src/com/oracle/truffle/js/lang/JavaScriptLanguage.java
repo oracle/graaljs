@@ -575,34 +575,40 @@ public final class JavaScriptLanguage extends TruffleLanguage<JSRealm> {
 
     @TruffleBoundary
     private static void processTestV8TaskQueue(JSAgent agent) {
-        Deque<JobCallback> taskQueue = agent.getTestV8TaskQueue();
-        int tasksUntilCleanup = agent.hasPendingFinalizers() ? taskQueue.size() : -1;
-        while (true) {
-            agent.processAllPromises(false);
-            agent.clearKeptObjects();
+        try {
+            // Nested interop must not drain the queue while a task or rejection handler is running.
+            agent.interopBoundaryEnter();
+            Deque<JobCallback> taskQueue = agent.getTestV8TaskQueue();
+            int tasksUntilCleanup = agent.hasPendingFinalizers() ? taskQueue.size() : -1;
+            while (true) {
+                agent.processAllPromises(false);
+                agent.clearKeptObjects();
 
-            if (tasksUntilCleanup == 0) {
-                agent.cleanupFinalizers();
-                tasksUntilCleanup = -1;
-                continue;
-            }
+                if (tasksUntilCleanup == 0) {
+                    agent.cleanupFinalizers();
+                    tasksUntilCleanup = -1;
+                    continue;
+                }
 
-            JobCallback callback = taskQueue.pollFirst();
-            if (callback == null) {
-                break;
+                JobCallback callback = taskQueue.pollFirst();
+                if (callback == null) {
+                    break;
+                }
+                AsyncContext previousContextMapping = agent.asyncContextSwap(callback.asyncContextSnapshot());
+                try {
+                    JSRuntime.call(callback.callback(), Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
+                } finally {
+                    agent.asyncContextSwap(previousContextMapping);
+                }
+                if (tasksUntilCleanup > 0) {
+                    tasksUntilCleanup--;
+                } else if (agent.hasPendingFinalizers()) {
+                    assert tasksUntilCleanup == -1;
+                    tasksUntilCleanup = taskQueue.size();
+                }
             }
-            AsyncContext previousContextMapping = agent.asyncContextSwap(callback.asyncContextSnapshot());
-            try {
-                JSRuntime.call(callback.callback(), Undefined.instance, JSArguments.EMPTY_ARGUMENTS_ARRAY);
-            } finally {
-                agent.asyncContextSwap(previousContextMapping);
-            }
-            if (tasksUntilCleanup > 0) {
-                tasksUntilCleanup--;
-            } else if (agent.hasPendingFinalizers()) {
-                assert tasksUntilCleanup == -1;
-                tasksUntilCleanup = taskQueue.size();
-            }
+        } finally {
+            agent.interopBoundaryExit();
         }
     }
 
