@@ -492,10 +492,11 @@ public final class TestV8Builtins extends JSBuiltinsContainer.SwitchEnum<TestV8B
         @Specialization
         @TruffleBoundary
         protected Object setTimeout(Object callback) {
-            assert JSRuntime.isCallable(callback);
-            getContext().signalAsyncTaskUsage();
-            JSAgent agent = getRealm().getAgent();
-            agent.getTestV8TaskQueue().addLast(agent.hostMakeJobCallback(callback));
+            if (JSRuntime.isCallable(callback)) {
+                getContext().signalAsyncTaskUsage();
+                JSAgent agent = getRealm().getAgent();
+                agent.getTestV8TaskQueue().addLast(agent.hostMakeJobCallback(callback));
+            }
             return Undefined.instance;
         }
     }

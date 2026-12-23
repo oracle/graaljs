@@ -81,6 +81,22 @@ public class TestV8TaskQueueTest {
     }
 
     @Test
+    public void testSetTimeoutIgnoresNonCallableCallbacks() {
+        try (Context context = newTestContextBuilder().build()) {
+            context.eval("js", """
+                            const events = [];
+                            setTimeout(() => events.push('first'));
+                            setTimeout();
+                            for (const callback of [null, 42, "events.push('string')", {}, new Proxy({}, {})]) {
+                                setTimeout(callback);
+                            }
+                            setTimeout(new Proxy(() => events.push('last'), {}));
+                            """);
+            assertEquals("first,last", context.eval("js", "events.join(',')").asString());
+        }
+    }
+
+    @Test
     public void testCrossRealmTaskOrdering() {
         try (Context context = newTestContextBuilder().build()) {
             context.eval("js", """
