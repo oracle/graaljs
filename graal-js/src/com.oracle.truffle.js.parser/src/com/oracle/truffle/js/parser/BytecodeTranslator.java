@@ -73,6 +73,7 @@ import com.oracle.js.parser.ir.IndexNode;
 import com.oracle.js.parser.ir.JoinPredecessorExpression;
 import com.oracle.js.parser.ir.LexicalContext;
 import com.oracle.js.parser.ir.LiteralNode;
+import com.oracle.js.parser.ir.LoopNode;
 import com.oracle.js.parser.ir.Module;
 import com.oracle.js.parser.ir.Module.ImportEntry;
 import com.oracle.js.parser.ir.Module.ImportPhase;
@@ -3912,14 +3913,39 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
     public ParseResult.Expr enterObjectNode(ObjectNode objectNode) {
         List<PropertyNode> elements = objectNode.getElements();
         boolean leadingProto = !elements.isEmpty() && elements.get(0).isProto();
+        // Keep cached property writes for literals that may be constructed repeatedly.
+        boolean dictionary = !leadingProto && JSConfig.DictionaryObject && elements.size() > JSConfig.DictionaryObjectThreshold &&
+                        isTopLevelOutsideLoop() && onlyPlainDataProperties(elements);
         ParseResult.Expr object = leadingProto
                         ? factory.createObjectWithPrototype(transform(elements.get(0).getValue()))
-                        : factory.createObject();
+                        : dictionary ? factory.createDictionaryObject() : factory.createObject();
         List<PropertyNode> remainingElements = leadingProto ? elements.subList(1, elements.size()) : elements;
         if (!remainingElements.isEmpty()) {
-            object = transformPropertyDefinitionList(remainingElements, object);
+            object = transformPropertyDefinitionList(remainingElements, object, dictionary);
         }
         return tagExpression(object, objectNode);
+    }
+
+    private boolean isTopLevelOutsideLoop() {
+        for (var nodes = lc.getAllNodes(); nodes.hasNext();) {
+            var node = nodes.next();
+            if (node instanceof LoopNode) {
+                return false;
+            }
+            if (node instanceof FunctionNode function) {
+                return function.isProgram();
+            }
+        }
+        return false;
+    }
+
+    private static boolean onlyPlainDataProperties(List<PropertyNode> elements) {
+        for (PropertyNode property : elements) {
+            if (property.getValue() == null || property.isComputed() || property.isProto() || property.isRest()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private ParseResult.Expr transformClassElementDefinitionList(ClassNode classNode, List<? extends ClassElement> properties, ParseResult.Expr proto, ParseResult.Expr constructor,
@@ -4293,7 +4319,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return privateVar.emitWrite(value);
     }
 
-    private ParseResult.Expr transformPropertyDefinitionList(List<? extends PropertyNode> properties, ParseResult.Expr object) {
+    private ParseResult.Expr transformPropertyDefinitionList(List<? extends PropertyNode> properties, ParseResult.Expr object, boolean dictionary) {
         if (properties.isEmpty()) {
             return object;
         }
@@ -4306,7 +4332,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
             assert !property.isCoverInitializedName();
 
             if (property.getValue() != null) {
-                members.add(enterObjectPropertyNode(property, readObject));
+                members.add(enterObjectPropertyNode(property, readObject, dictionary));
             } else if (property.isRest()) {
                 ParseResult.Expr from = transform(((UnaryNode) property.getKey()).getExpression());
                 members.add(factory.createCopyDataProperties(readObject, from));
@@ -4430,7 +4456,7 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         return factory.createConstantUndefined();
     }
 
-    private ParseResult.Void enterObjectPropertyNode(PropertyNode property, ParseResult.Expr object) {
+    private ParseResult.Void enterObjectPropertyNode(PropertyNode property, ParseResult.Expr object, boolean dictionary) {
         boolean needsInferredClassName = property.isComputed() && property.isAnonymousFunctionDefinition() && property.getValue() instanceof ClassNode;
         ParseResult.Expr value = needsInferredClassName ? null : transformPropertyValue(property.getValue(), null, object);
 
@@ -4473,6 +4499,14 @@ public final class BytecodeTranslator extends com.oracle.js.parser.ir.visitor.Tr
         } else {
             assert property.getKey() != null;
             boolean setFunctionName = property.isAnonymousFunctionDefinition();
+            if (dictionary && !setFunctionName) {
+                return (b) -> {
+                    b.beginCreateDictionaryDataProperty(property.getKeyNameTS());
+                    object.accept(b);
+                    value.accept(b);
+                    b.endCreateDictionaryDataProperty();
+                };
+            }
             return (b) -> {
                 b.beginCreateDataProperty(property.getKeyNameTS(), setFunctionName);
                 object.accept(b);
