@@ -336,8 +336,8 @@ public final class JSDictionary extends JSNonProxy {
             Object value = descriptor.hasValue() ? descriptor.getValue() : Undefined.instance;
             PropertyDescriptor newDesc = PropertyDescriptor.createData(value,
                             descriptor.getIfHasEnumerable(currentDesc.getEnumerable()),
-                            descriptor.getIfHasConfigurable(currentDesc.getConfigurable()),
-                            descriptor.getWritable());
+                            descriptor.getWritable(),
+                            descriptor.getIfHasConfigurable(currentDesc.getConfigurable()));
             validateAndPutDesc(thisObj, key, newDesc);
             return true;
         } else {
