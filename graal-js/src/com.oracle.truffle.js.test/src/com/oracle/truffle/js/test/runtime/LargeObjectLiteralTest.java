@@ -104,6 +104,37 @@ public class LargeObjectLiteralTest {
     }
 
     @Test
+    public void testAstAccessorToDataProperty() {
+        checkAccessorToDataProperty("false");
+    }
+
+    @Test
+    public void testBytecodeAccessorToDataProperty() {
+        checkAccessorToDataProperty("true");
+    }
+
+    private static void checkAccessorToDataProperty(String bci) {
+        String members = properties(JSConfig.DictionaryObjectThreshold + 1);
+        try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, bci))) {
+            assertTrue(helper.runBoolean("""
+                            const o = {%s};
+                            Object.defineProperty(o, "p0", {get() { return 1; }});
+                            Object.defineProperty(o, "p0", {value: 2});
+                            const d = Object.getOwnPropertyDescriptor(o, "p0");
+                            d.value === 2 && d.enumerable && !d.writable && d.configurable &&
+                                !Reflect.set(o, "p0", 3) && Reflect.deleteProperty(o, "p0");
+                            """.formatted(members)));
+            assertTrue(helper.runBoolean("""
+                            Object.defineProperty(o, "p1", {get() { return 1; }});
+                            Object.defineProperty(o, "p1", {value: 2, writable: true, configurable: false});
+                            const e = Object.getOwnPropertyDescriptor(o, "p1");
+                            e.value === 2 && e.enumerable && e.writable && !e.configurable &&
+                                Reflect.set(o, "p1", 3) && o.p1 === 3 && !Reflect.deleteProperty(o, "p1");
+                            """));
+        }
+    }
+
+    @Test
     public void testBytecodeMemberSemantics() {
         String members = properties(JSConfig.DictionaryObjectThreshold + 1);
         try (TestHelper helper = new TestHelper(JSTest.newContextBuilder().option(JSContextOptions.USE_BCI_NAME, "true"))) {
