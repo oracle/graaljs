@@ -41,6 +41,7 @@
 package com.oracle.truffle.js.builtins;
 
 import com.oracle.truffle.api.CompilerDirectives;
+import com.oracle.truffle.api.TruffleSafepoint;
 import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -339,7 +340,9 @@ public final class ArrayFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
                 }
                 writeOwn(obj, k, mapped);
                 k++;
+                TruffleSafepoint.poll(this);
             }
+            reportLoopCount(this, len);
             if (setLength) {
                 setLength(obj, len);
             }

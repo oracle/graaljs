@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,6 +44,8 @@ import java.util.List;
 
 import com.oracle.truffle.api.CompilerAsserts;
 import com.oracle.truffle.api.HostCompilerDirectives.InliningCutoff;
+import com.oracle.truffle.api.TruffleSafepoint;
+import com.oracle.truffle.api.dsl.Bind;
 import com.oracle.truffle.api.dsl.Cached;
 import com.oracle.truffle.api.dsl.Cached.Shared;
 import com.oracle.truffle.api.dsl.ImportStatic;
@@ -55,6 +57,7 @@ import com.oracle.truffle.api.interop.StopIterationException;
 import com.oracle.truffle.api.interop.UnknownIdentifierException;
 import com.oracle.truffle.api.interop.UnsupportedMessageException;
 import com.oracle.truffle.api.library.CachedLibrary;
+import com.oracle.truffle.api.nodes.Node;
 import com.oracle.truffle.api.strings.TruffleString;
 import com.oracle.truffle.js.builtins.helper.ListGetNode;
 import com.oracle.truffle.js.builtins.helper.ListSizeNode;
@@ -114,7 +117,8 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
                     @Cached ListGetNode listGet,
                     @Cached JSClassProfile classProfile,
                     @Cached @Shared TruffleString.EqualNode equalsNode,
-                    @Cached("createSameValue()") @Shared JSIdenticalNode sameValueNode) {
+                    @Cached("createSameValue()") @Shared JSIdenticalNode sameValueNode,
+                    @Bind Node node) {
         List<Object> ownPropertyKeys = JSObject.ownPropertyKeys(source, classProfile);
         int size = listSize.execute(ownPropertyKeys);
         for (int i = 0; i < size; i++) {
@@ -129,7 +133,9 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
                     }
                 }
             }
+            TruffleSafepoint.poll(node);
         }
+        reportLoopCount(node, size);
         return target;
     }
 
@@ -193,6 +199,7 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
                             JSRuntime.createDataPropertyOrThrow(target, stringKey, propValue);
                         }
                     }
+                    TruffleSafepoint.poll(this);
                 }
             } else if (objInterop.hasMembers(from)) {
                 Object members = objInterop.getMembers(from);
@@ -208,7 +215,9 @@ public abstract class CopyDataPropertiesNode extends JavaScriptBaseNode {
                             JSRuntime.createDataPropertyOrThrow(target, stringKey, propValue);
                         }
                     }
+                    TruffleSafepoint.poll(this);
                 }
+                reportLoopCount(this, length);
             }
         } catch (UnsupportedMessageException | InvalidArrayIndexException | UnknownIdentifierException e) {
             throw Errors.createTypeErrorInteropException(from, e, "CopyDataProperties", this);
