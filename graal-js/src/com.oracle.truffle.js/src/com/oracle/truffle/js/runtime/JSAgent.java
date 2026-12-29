@@ -163,7 +163,7 @@ public abstract class JSAgent {
                     } catch (AbstractTruffleException ex) {
                         topLevelRejection = ex;
                     }
-                    checkWaiterRecords = true;
+                    checkWaiterRecords = !waitAsyncJobsQueue.isEmpty();
                 }
             }
         } catch (Throwable t) {
