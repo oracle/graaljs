@@ -1236,7 +1236,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
 
         public JSGlobalEncodeURINode(JSContext context, JSBuiltin builtin, boolean isSpecial) {
             super(context, builtin);
-            this.encoder = new JSURLEncoder(isSpecial);
+            this.encoder = new JSURLEncoder(isSpecial, context.getStringLengthLimit());
         }
 
         @Specialization
@@ -1368,7 +1368,7 @@ public class GlobalBuiltins extends JSBuiltinsContainer.SwitchEnum<GlobalBuiltin
         @Specialization
         protected TruffleString escape(Object value) {
             TruffleString s = toString1(value);
-            return unescape ? StringEscape.unescape(s) : StringEscape.escape(s);
+            return unescape ? StringEscape.unescape(s) : StringEscape.escape(s, getContext().getStringLengthLimit());
         }
     }
 

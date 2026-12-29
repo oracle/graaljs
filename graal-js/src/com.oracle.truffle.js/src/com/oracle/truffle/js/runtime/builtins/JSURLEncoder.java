@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -107,6 +107,7 @@ public final class JSURLEncoder {
 
     private final boolean isSpecial;
     private final Charset charset;
+    private final int stringLengthLimit;
 
     static {
         /*
@@ -169,13 +170,14 @@ public final class JSURLEncoder {
         reservedURISet = reserved;
     }
 
-    public JSURLEncoder(boolean isSpecial) {
-        this(isSpecial, StandardCharsets.UTF_8);
+    public JSURLEncoder(boolean isSpecial, int stringLengthLimit) {
+        this(isSpecial, StandardCharsets.UTF_8, stringLengthLimit);
     }
 
-    public JSURLEncoder(boolean isSpecial, Charset charset) {
+    public JSURLEncoder(boolean isSpecial, Charset charset, int stringLengthLimit) {
         this.charset = charset;
         this.isSpecial = isSpecial;
+        this.stringLengthLimit = stringLengthLimit;
     }
 
     @TruffleBoundary(transferToInterpreterOnException = false)
@@ -190,6 +192,7 @@ public final class JSURLEncoder {
             int c = Strings.charAt(s, i);
             if (needsNoEncoding(c)) {
                 if (sb != null) {
+                    checkStringLength(sb, 1);
                     Strings.builderAppend(sb, (char) c);
                 }
                 i++;
@@ -204,6 +207,12 @@ public final class JSURLEncoder {
             }
         }
         return sb != null ? Strings.builderToString(sb) : s;
+    }
+
+    private void checkStringLength(TruffleStringBuilderUTF16 sb, long appendLength) {
+        if (Strings.builderLength(sb) + appendLength > stringLengthLimit) {
+            throw Errors.createRangeErrorInvalidStringLength();
+        }
     }
 
     static TruffleStringBuilderUTF16 allocStringBuilder(TruffleString s, int i, int estimatedLength) {
@@ -241,6 +250,7 @@ public final class JSURLEncoder {
         byte[] ba = bb.array();
         assert bb.arrayOffset() + bb.position() == 0;
         int length = bb.limit();
+        checkStringLength(buffer, 3L * length);
         for (int j = 0; j < length; j++) {
             Strings.builderAppend(buffer, '%');
             char ch = charForDigit((ba[j] >> 4) & 0xF, 16);
