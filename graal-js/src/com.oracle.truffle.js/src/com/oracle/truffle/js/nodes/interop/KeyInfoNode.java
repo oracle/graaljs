@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -55,7 +55,7 @@ import com.oracle.truffle.js.nodes.JavaScriptBaseNode;
 import com.oracle.truffle.js.nodes.access.GetPrototypeNode;
 import com.oracle.truffle.js.nodes.access.IsExtensibleNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.Properties;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.builtins.JSModuleNamespace;
@@ -155,12 +155,12 @@ public abstract class KeyInfoNode extends JavaScriptBaseNode {
                     @Cached @Shared IsExtensibleNode isExtensible,
                     @Cached @Shared TruffleString.FromJavaStringNode fromJavaStringNode) {
         JavaScriptLanguage language = JavaScriptLanguage.get(this);
-        JSRealm realm = JSRealm.get(this);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(this);
+        language.interopBoundaryEnter(agent);
         try {
             return doNonProxy(proxy, key, query, getPrototype, isCallable, isExtensible, fromJavaStringNode);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 

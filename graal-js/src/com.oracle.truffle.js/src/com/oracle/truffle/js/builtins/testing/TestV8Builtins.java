@@ -41,9 +41,7 @@
 package com.oracle.truffle.js.builtins.testing;
 
 import java.nio.ByteOrder;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -99,7 +97,6 @@ import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
 import com.oracle.truffle.js.runtime.JSRealm;
 import com.oracle.truffle.js.runtime.JSRuntime;
-import com.oracle.truffle.js.runtime.JobCallback;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
 import com.oracle.truffle.js.runtime.builtins.BuiltinEnum;
@@ -494,17 +491,12 @@ public final class TestV8Builtins extends JSBuiltinsContainer.SwitchEnum<TestV8B
 
         @Specialization
         @TruffleBoundary
-        @SuppressWarnings("unchecked")
         protected Object setTimeout(Object callback) {
-            assert JSRuntime.isCallable(callback);
-            getContext().signalAsyncTaskUsage();
-            JSRealm realm = getRealm();
-            Deque<JobCallback> taskQueue = (Deque<JobCallback>) realm.getEmbedderData();
-            if (taskQueue == null) {
-                taskQueue = new ArrayDeque<>();
-                realm.setEmbedderData(taskQueue);
+            if (JSRuntime.isCallable(callback)) {
+                getContext().signalAsyncTaskUsage();
+                JSAgent agent = getRealm().getAgent();
+                agent.getTestV8TaskQueue().addLast(agent.hostMakeJobCallback(callback));
             }
-            taskQueue.addLast(realm.getAgent().hostMakeJobCallback(callback));
             return Undefined.instance;
         }
     }

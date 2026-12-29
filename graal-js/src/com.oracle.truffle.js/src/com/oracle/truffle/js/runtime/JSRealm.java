@@ -122,6 +122,7 @@ import com.oracle.truffle.js.builtins.json.JSON;
 import com.oracle.truffle.js.builtins.temporal.TemporalNowBuiltins;
 import com.oracle.truffle.js.builtins.testing.PolyglotInternalBuiltins;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltins;
+import com.oracle.truffle.js.builtins.testing.TestV8Builtins;
 import com.oracle.truffle.js.builtins.web.JSTextDecoder;
 import com.oracle.truffle.js.builtins.web.JSTextEncoder;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
@@ -2135,7 +2136,11 @@ public class JSRealm {
             putGlobalProperty(JSTest262.GLOBAL_PROPERTY_NAME, JSTest262.create(this));
         }
         if (getContextOptions().isTestV8Mode()) {
-            putGlobalProperty(JSTestV8.CLASS_NAME, JSTestV8.create(this));
+            JSObject testV8 = JSTestV8.create(this);
+            putGlobalProperty(JSTestV8.CLASS_NAME, testV8);
+            // Test-only foreground-task helper, not an HTML timer implementation.
+            TruffleString setTimeoutName = TestV8Builtins.TestV8.setTimeout.getName();
+            putGlobalProperty(setTimeoutName, JSObject.get(testV8, setTimeoutName));
         }
         if (getContextOptions().isV8RealmBuiltin()) {
             initRealmBuiltinObject();

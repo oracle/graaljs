@@ -1114,10 +1114,6 @@ globalThis['%TurbofanStaticAssert'] = function() {
 globalThis['%AssertEscapeAnalysisElided'] = globalThis['%AssertNotPeeled'] = globalThis['%AssertPeeled'] = function() {
 };
 
-function setTimeout(callback) {
-    TestV8.setTimeout(callback);
-}
-
 var testRunner = (function() {
     var _done;
     var _waitUntilDone = function() {

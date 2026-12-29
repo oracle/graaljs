@@ -60,6 +60,7 @@ import com.oracle.truffle.js.nodes.interop.ExportValueNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropExecuteNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropInstantiateNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSException;
 import com.oracle.truffle.js.runtime.JSFrameUtil;
 import com.oracle.truffle.js.runtime.JSRealm;
@@ -138,12 +139,13 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
                     @Cached JSInteropExecuteNode callNode,
                     @Shared @Cached ExportValueNode exportNode) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = realm.getAgent();
+        language.interopBoundaryEnter(agent);
         try {
             Object result = callNode.execute(this, Undefined.instance, args);
             return exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -158,12 +160,13 @@ public abstract class JSFunctionObject extends JSNonProxyObject {
                     @Cached JSInteropInstantiateNode callNode,
                     @Shared @Cached ExportValueNode exportNode) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = realm.getAgent();
+        language.interopBoundaryEnter(agent);
         try {
             Object result = callNode.execute(this, args);
             return exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 

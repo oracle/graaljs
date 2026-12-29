@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -50,7 +50,7 @@ import com.oracle.truffle.api.library.ExportLibrary;
 import com.oracle.truffle.api.library.ExportMessage;
 import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.interop.JSInteropGetIteratorNextNode;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.objects.IteratorRecord;
 
 /**
@@ -82,12 +82,12 @@ public final class JSIteratorWrapper implements TruffleObject {
         return true;
     }
 
-    private Object next(JavaScriptLanguage language, JSRealm realm, JSInteropGetIteratorNextNode iteratorNextNode) {
-        language.interopBoundaryEnter(realm);
+    private Object next(JavaScriptLanguage language, JSAgent agent, JSInteropGetIteratorNextNode iteratorNextNode) {
+        language.interopBoundaryEnter(agent);
         try {
             return iteratorNextNode.getIteratorNextElement(iteratorRecord, language, STOP);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -96,9 +96,9 @@ public final class JSIteratorWrapper implements TruffleObject {
                     @CachedLibrary("this") InteropLibrary self,
                     @Cached @Shared JSInteropGetIteratorNextNode iteratorNextNode) {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
+        JSAgent agent = JSAgent.get(self);
         if (next == null) {
-            next = next(language, realm, iteratorNextNode);
+            next = next(language, agent, iteratorNextNode);
         }
         return next != STOP;
     }

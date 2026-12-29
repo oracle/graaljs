@@ -84,6 +84,9 @@ public abstract class JSAgent {
      */
     private final Deque<JSFunctionObject> promiseJobsQueue;
 
+    /** Foreground tasks for the TestV8 helpers, shared by all realms on this agent. */
+    private Deque<JobCallback> testV8TaskQueue;
+
     /**
      * According to ECMA2017 8.4 the queue of pending jobs (promises reactions) must be processed
      * when the current stack is empty. For Interop, we assume that the stack is empty when (1) we
@@ -129,6 +132,14 @@ public abstract class JSAgent {
 
     public final JobCallback hostMakeJobCallback(Object callback) {
         return new JobCallback(callback, getAsyncContextMapping());
+    }
+
+    @TruffleBoundary
+    public final Deque<JobCallback> getTestV8TaskQueue() {
+        if (testV8TaskQueue == null) {
+            testV8TaskQueue = new ArrayDeque<>();
+        }
+        return testV8TaskQueue;
     }
 
     @TruffleBoundary

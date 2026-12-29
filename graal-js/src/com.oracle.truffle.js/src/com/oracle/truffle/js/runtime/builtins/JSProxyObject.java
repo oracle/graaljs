@@ -59,7 +59,7 @@ import com.oracle.truffle.js.nodes.interop.JSInteropExecuteNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropInstantiateNode;
 import com.oracle.truffle.js.nodes.unary.IsCallableNode;
 import com.oracle.truffle.js.runtime.Errors;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.ToDisplayStringFormat;
@@ -134,13 +134,13 @@ public final class JSProxyObject extends JSClassObject {
                     @Cached JSInteropExecuteNode callNode,
                     @Shared @Cached ExportValueNode exportNode) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             Object result = callNode.execute(this, Undefined.instance, args);
             return exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -155,13 +155,13 @@ public final class JSProxyObject extends JSClassObject {
                     @Cached JSInteropInstantiateNode callNode,
                     @Shared @Cached ExportValueNode exportNode) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             Object result = callNode.execute(this, args);
             return exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -208,12 +208,12 @@ public final class JSProxyObject extends JSClassObject {
                     @CachedLibrary("this") InteropLibrary self,
                     @Cached @Shared TruffleString.FromJavaStringNode fromJavaString) throws UnsupportedMessageException, UnknownIdentifierException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             super.removeMember(key, fromJavaString);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -221,12 +221,12 @@ public final class JSProxyObject extends JSClassObject {
     public Object getMembers(@SuppressWarnings("unused") boolean internal,
                     @CachedLibrary("this") InteropLibrary self) {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             return super.getMembers(internal);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 

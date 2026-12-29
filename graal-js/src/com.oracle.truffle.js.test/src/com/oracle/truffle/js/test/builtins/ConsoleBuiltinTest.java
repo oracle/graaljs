@@ -57,6 +57,17 @@ public class ConsoleBuiltinTest extends JSTest {
     }
 
     @Test
+    public void testMethodEnumerability() {
+        String result = runInteractive("""
+                        const methods = Object.getOwnPropertyNames(console).filter(name => typeof console[name] === 'function');
+                        const copied = Object.assign({}, console);
+                        console.log(methods.includes('log') && methods.includes('warn') && methods.every(name =>
+                            Object.prototype.propertyIsEnumerable.call(console, name) && copied[name] === console[name]));
+                        """);
+        assertEquals("true", result);
+    }
+
+    @Test
     public void testLogInfoDebugDir() {
         String result = runInteractive("console.log({a:'foo'});");
         assertEquals("[object Object]", result);

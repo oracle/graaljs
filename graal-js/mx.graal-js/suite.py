@@ -53,6 +53,14 @@ suite = {
   "capture_suite_commit_info": True,
 
   "libraries" : {
+    "JETSTREAM_3_0" : {
+      "urls" : ["https://github.com/WebKit/JetStream/archive/06785cf861ac44855f168cbbe829278c2802e6de.tar.gz"],
+      "digest" : "sha512:1429837220dd42551515e88dfd232472e92e8d07ea6536a55dec2ffe15c015aac73f9ec4bb493281e941cda4daec5d73b23b01428f285ae479c1ab31a4643454",
+      "packedResource" : True,
+      "defaultBuild" : False,
+      "license" : "BSD-simplified",
+    },
+
     "TESTNASHORN" : {
       "digest" : "sha512:0ccae1ea92fd8bd24ebedb0d0f77d3a81c6afb079a1a294adc296bd12d6b2c5e079b3e959cc0acb8b35b6b81a906a42f6d7a2338a6e4d33306fcfdc5fa2d462d",
       "urls" : ["https://lafo.ssw.uni-linz.ac.at/pub/graal-external-deps/truffle/js/testnashorn-e118c818dbf8.tar.bz2"],

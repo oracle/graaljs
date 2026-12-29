@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -52,7 +52,7 @@ import com.oracle.truffle.js.nodes.interop.ExportValueNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropExecuteNode;
 import com.oracle.truffle.js.nodes.promise.UnwrapPromiseNode;
 import com.oracle.truffle.js.runtime.JSConfig;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 import com.oracle.truffle.js.runtime.builtins.JSPromiseObject;
 import com.oracle.truffle.js.runtime.objects.Undefined;
@@ -102,14 +102,14 @@ public final class InteropAsyncFunction extends InteropFunction {
                     @Cached UnwrapPromiseNode unwrapPromise) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
         assert language.getJSContext().getLanguageOptions().isMLEMode();
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         Object result;
         try {
             result = callNode.execute(function, Undefined.instance, arguments);
             result = exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
         /*
          * InteropCompletePromises semantics: interop calls to async functions return the async

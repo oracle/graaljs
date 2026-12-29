@@ -49,3 +49,7 @@ To run tests, execute:
 ```bash
 mx gate
 ```
+
+## Benchmarks
+
+[Run JetStream 3 on the GraalJS native standalone](benchmarks/jetstream3/README.md).

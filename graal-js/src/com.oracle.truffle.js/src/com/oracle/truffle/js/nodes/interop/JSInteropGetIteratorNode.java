@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -53,7 +53,7 @@ import com.oracle.truffle.js.nodes.unary.IsCallableNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSArguments;
 import com.oracle.truffle.js.runtime.JSConfig;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
@@ -88,8 +88,8 @@ public abstract class JSInteropGetIteratorNode extends JSInteropCallNode {
                     @Cached(value = "createCall()", uncached = "getUncachedCall()") JSFunctionCallNode callNode,
                     @Cached(value = "create(NEXT, language.getJSContext())", uncached = "getUncachedProperty()") PropertyGetNode nextPropertyGetNode,
                     @Cached InlinedBranchProfile exceptionBranch) throws UnsupportedMessageException {
-        JSRealm realm = JSRealm.get(this);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(this);
+        language.interopBoundaryEnter(agent);
         try {
             Object method = getProperty(receiver, iteratorPropertyGetNode, Symbol.SYMBOL_ITERATOR, null);
             boolean hasIterator = method != null && isCallableNode.executeBoolean(method);
@@ -112,7 +112,7 @@ public abstract class JSInteropGetIteratorNode extends JSInteropCallNode {
                 throw UnsupportedMessageException.create();
             }
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 }

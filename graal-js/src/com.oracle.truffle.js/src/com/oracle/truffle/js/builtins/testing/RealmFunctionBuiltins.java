@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -44,7 +44,6 @@ import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
 import com.oracle.truffle.api.dsl.Specialization;
 import com.oracle.truffle.api.nodes.IndirectCallNode;
 import com.oracle.truffle.api.nodes.Node;
-import com.oracle.truffle.api.source.Source;
 import com.oracle.truffle.js.builtins.JSBuiltinsContainer;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltinsFactory.RealmCreateNodeGen;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltinsFactory.RealmCurrentNodeGen;
@@ -54,7 +53,6 @@ import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltinsFactory.Realm
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltinsFactory.RealmGlobalNodeGen;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltinsFactory.RealmNavigateNodeGen;
 import com.oracle.truffle.js.builtins.testing.RealmFunctionBuiltinsFactory.RealmOwnerNodeGen;
-import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.ScriptNode;
 import com.oracle.truffle.js.nodes.function.JSBuiltin;
 import com.oracle.truffle.js.nodes.function.JSBuiltinNode;
@@ -222,11 +220,10 @@ public final class RealmFunctionBuiltins extends JSBuiltinsContainer.SwitchEnum<
             int realmIndex = toRealmIndexOrThrow(topLevelRealm, index);
             JSRealm selectedRealm = topLevelRealm.getFromRealmList(realmIndex);
             String sourceText = JSRuntime.toJavaString(code);
-            Source source = Source.newBuilder(JavaScriptLanguage.ID, sourceText, Evaluator.EVAL_SOURCE_NAME).build();
             JSRealm currentV8Realm = topLevelRealm.getCurrentV8Realm();
             topLevelRealm.setCurrentV8Realm(selectedRealm);
             try {
-                ScriptNode script = getContext().getEvaluator().parseEval(getContext(), this, source, null);
+                ScriptNode script = getContext().getEvaluator().evalCompile(getContext(), sourceText, Evaluator.EVAL_SOURCE_NAME);
                 return script.runEval(IndirectCallNode.getUncached(), selectedRealm);
             } finally {
                 topLevelRealm.setCurrentV8Realm(currentV8Realm);

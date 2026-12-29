@@ -70,7 +70,7 @@ import com.oracle.truffle.js.nodes.interop.KeyInfoNode;
 import com.oracle.truffle.js.runtime.Errors;
 import com.oracle.truffle.js.runtime.JSConfig;
 import com.oracle.truffle.js.runtime.JSContext;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.JSRuntime;
 import com.oracle.truffle.js.runtime.Strings;
 import com.oracle.truffle.js.runtime.Symbol;
@@ -158,8 +158,8 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
                     @Cached @Shared TruffleString.FromJavaStringNode fromJavaString,
                     @Cached @Exclusive ExportValueNode exportNode) throws UnknownIdentifierException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             TruffleString tStringKey = Strings.fromJavaString(fromJavaString, key);
             JSDynamicObject target = this;
@@ -174,7 +174,7 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
             }
             return exportNode.execute(result, target, bindMemberFunctions);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -193,8 +193,8 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
                     @Cached @Shared TruffleString.FromJavaStringNode fromJavaString)
                     throws UnknownIdentifierException, UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             JSDynamicObject target = this;
             if (testIntegrityLevel(true)) {
@@ -211,7 +211,7 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
                 writeNode.executeWithTargetAndIndexAndValue(target, tStringKey, importedValue);
             }
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -251,13 +251,13 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
                     @Cached @Shared TruffleString.FromJavaStringNode fromJavaString,
                     @Cached @Exclusive ExportValueNode exportNode) throws UnsupportedMessageException, UnknownIdentifierException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             Object result = callNode.execute(this, Strings.fromJavaString(fromJavaString, id), args);
             return exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 
@@ -292,12 +292,12 @@ public abstract non-sealed class JSObject extends JSDynamicObject {
                     @CachedLibrary("this") InteropLibrary self,
                     @Cached @Shared JSInteropGetIteratorNode getIteratorNode) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             return getIteratorNode.getIterator(this, language);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 

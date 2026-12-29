@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -53,7 +53,7 @@ import com.oracle.truffle.js.lang.JavaScriptLanguage;
 import com.oracle.truffle.js.nodes.interop.ExportValueNode;
 import com.oracle.truffle.js.nodes.interop.JSInteropExecuteNode;
 import com.oracle.truffle.js.runtime.JSConfig;
-import com.oracle.truffle.js.runtime.JSRealm;
+import com.oracle.truffle.js.runtime.JSAgent;
 import com.oracle.truffle.js.runtime.builtins.JSFunctionObject;
 
 @ImportStatic({JSConfig.class})
@@ -105,13 +105,13 @@ public final class InteropBoundFunction extends InteropFunction {
                     @Cached JSInteropExecuteNode callNode,
                     @Cached ExportValueNode exportNode) throws UnsupportedMessageException {
         JavaScriptLanguage language = JavaScriptLanguage.get(self);
-        JSRealm realm = JSRealm.get(self);
-        language.interopBoundaryEnter(realm);
+        JSAgent agent = JSAgent.get(self);
+        language.interopBoundaryEnter(agent);
         try {
             Object result = callNode.execute(function, receiver, arguments);
             return exportNode.execute(result);
         } finally {
-            language.interopBoundaryExit(realm);
+            language.interopBoundaryExit(agent);
         }
     }
 }

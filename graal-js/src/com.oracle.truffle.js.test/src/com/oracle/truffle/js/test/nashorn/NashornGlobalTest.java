@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * The Universal Permissive License (UPL), Version 1.0
@@ -40,7 +40,12 @@
  */
 package com.oracle.truffle.js.test.nashorn;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
 import org.graalvm.polyglot.Context;
+import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.Source;
 import org.graalvm.polyglot.Value;
 import org.junit.Assert;
@@ -64,6 +69,20 @@ public class NashornGlobalTest {
     public void testEXEC() {
         String cmd = System.getProperty("os.name").startsWith("Windows") ? "help" : "ls";
         Assert.assertTrue(testIntl("var a = $EXEC('" + cmd + "'); a.length > 0;"));
+    }
+
+    @Test
+    public void testEXECQuotedArguments() {
+        List<String> arguments = new ArrayList<>();
+        try (Context context = JSTest.newContextBuilder().option(JSContextOptions.SCRIPTING_NAME, "true").allowAllAccess(true).processHandler(command -> {
+            arguments.addAll(command.getCommand());
+            throw new IOException("captured command");
+        }).build()) {
+            Value exec = context.eval("js", "$EXEC");
+            PolyglotException error = Assert.assertThrows(PolyglotException.class, () -> exec.execute(
+                            "\"program with spaces\" plain\t'single quoted' \"double quoted\" '' \"\" \"a\\\"b\" \"c\\\\d\" \u03bb"));
+            Assert.assertEquals(error.getMessage(), List.of("program with spaces", "plain", "single quoted", "double quoted", "", "", "a\"b", "c\\d", "\u03bb"), arguments);
+        }
     }
 
     @Test
