@@ -41,11 +41,12 @@
 package com.oracle.truffle.js.builtins;
 
 import java.text.Collator;
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+
+import org.graalvm.shadowed.com.ibm.icu.text.Normalizer2;
 
 import com.oracle.truffle.api.CompilerDirectives;
 import com.oracle.truffle.api.CompilerDirectives.TruffleBoundary;
@@ -2867,6 +2868,8 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
      */
     public abstract static class JSStringNormalizeNode extends JSStringOperation {
 
+        private static final int NORMALIZE_CHUNK_LENGTH = 1 << 16;
+
         public JSStringNormalizeNode(JSContext context, JSBuiltin builtin) {
             super(context, builtin);
         }
@@ -2878,29 +2881,53 @@ public final class StringPrototypeBuiltins extends JSBuiltinsContainer.SwitchEnu
                         @Cached TruffleString.FromJavaStringNode fromJavaStringNode) {
             requireObjectCoercible(thisObj);
             TruffleString thisStr = toString(thisObj);
-            Normalizer.Form useForm;
+            Normalizer2 normalizer;
             if (form == Undefined.instance) {
-                useForm = Normalizer.Form.NFC;
+                normalizer = Normalizer2.getNFCInstance();
             } else {
                 TruffleString formStr = toString(form);
                 if (Strings.equals(stringEqualsNode, formStr, Strings.NFC)) {
-                    useForm = Normalizer.Form.NFC;
+                    normalizer = Normalizer2.getNFCInstance();
                 } else if (Strings.equals(stringEqualsNode, formStr, Strings.NFD)) {
-                    useForm = Normalizer.Form.NFD;
+                    normalizer = Normalizer2.getNFDInstance();
                 } else if (Strings.equals(stringEqualsNode, formStr, Strings.NFKC)) {
-                    useForm = Normalizer.Form.NFKC;
+                    normalizer = Normalizer2.getNFKCInstance();
                 } else if (Strings.equals(stringEqualsNode, formStr, Strings.NFKD)) {
-                    useForm = Normalizer.Form.NFKD;
+                    normalizer = Normalizer2.getNFKDInstance();
                 } else {
                     throw Errors.createRangeError("The normalization form should be one of NFC, NFD, NFKC, NFKD.");
                 }
             }
-            return Strings.fromJavaString(fromJavaStringNode, doNormalize(Strings.toJavaString(toJavaStringNode, thisStr), useForm));
+            String normalized = doNormalize(Strings.toJavaString(toJavaStringNode, thisStr), normalizer, getContext().getStringLengthLimit());
+            return Strings.fromJavaString(fromJavaStringNode, normalized);
         }
 
+        /**
+         * Normalizes the string chunk by chunk, cutting at normalization boundaries, so that a
+         * result over the string length limit is rejected before it is fully built.
+         */
         @TruffleBoundary
-        private static String doNormalize(String thisStr, Normalizer.Form form) {
-            return Normalizer.normalize(thisStr, form);
+        private static String doNormalize(String str, Normalizer2 normalizer, int stringLengthLimit) {
+            int length = str.length();
+            int start = normalizer.spanQuickCheckYes(str);
+            if (start == length) {
+                return str;
+            }
+            StringBuilder result = new StringBuilder(length);
+            result.append(str, 0, start);
+            while (start < length) {
+                int end = Math.min(start + NORMALIZE_CHUNK_LENGTH, length);
+                while (end < length && (Character.isLowSurrogate(str.charAt(end)) || !normalizer.hasBoundaryBefore(str.codePointAt(end)))) {
+                    end++;
+                }
+                String chunk = normalizer.normalize(str.substring(start, end));
+                if (result.length() + chunk.length() > stringLengthLimit) {
+                    throw Errors.createRangeErrorInvalidStringLength();
+                }
+                result.append(chunk);
+                start = end;
+            }
+            return result.toString();
         }
     }
 
