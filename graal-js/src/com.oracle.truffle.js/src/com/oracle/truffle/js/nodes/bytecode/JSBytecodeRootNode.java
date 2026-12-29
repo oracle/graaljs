@@ -245,6 +245,7 @@ import com.oracle.truffle.js.runtime.builtins.JSArray;
 import com.oracle.truffle.js.runtime.builtins.JSArrayObject;
 import com.oracle.truffle.js.runtime.builtins.JSAsyncGenerator;
 import com.oracle.truffle.js.runtime.builtins.JSAsyncGeneratorObject;
+import com.oracle.truffle.js.runtime.builtins.JSDictionary;
 import com.oracle.truffle.js.runtime.builtins.JSError;
 import com.oracle.truffle.js.runtime.builtins.JSErrorObject;
 import com.oracle.truffle.js.runtime.builtins.JSFunction;
@@ -3498,6 +3499,37 @@ public abstract class JSBytecodeRootNode extends JavaScriptRootNode implements B
         public static Object perform(
                         @Cached(parameters = "$rootNode.getJSContext()") CreateObjectNode createObject) {
             return createObject.execute(JSRealm.get(createObject));
+        }
+    }
+
+    /**
+     * Creates the object of a large object literal as a dictionary object, see
+     * {@link JSConfig#DictionaryObjectThreshold}. Adding the properties one by one to an ordinary
+     * object would create one shape per property.
+     */
+    @Operation
+    public static final class CreateDictionaryObject {
+        @Specialization
+        public static Object perform(@Bind JSRealm realm) {
+            return JSDictionary.create(realm.getContext(), realm);
+        }
+    }
+
+    /**
+     * Defines a data property of a large object literal ({@link CreateDictionaryObject}). Such
+     * literals usually run once, so there is no inline cache.
+     */
+    @Operation
+    @ConstantOperand(type = Object.class, name = "propertyKey")
+    public static final class CreateDictionaryDataProperty {
+        @Specialization
+        public static void doObject(Object key, Object obj, Object value) {
+            defineDataProperty((JSObject) obj, key, value);
+        }
+
+        @TruffleBoundary
+        private static void defineDataProperty(JSObject obj, Object key, Object value) {
+            JSObject.defineOwnProperty(obj, key, PropertyDescriptor.createData(value, JSAttributes.getDefault()), true);
         }
     }
 
